@@ -6,5 +6,5 @@
  * Contoh: https://script.google.com/macros/s/AKfycbx..../exec
  */
 window.AAMS_CONFIG = {
-  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbx01QIdFYqlQmTka0nzved2MBAb-1JYtBZnBrRx4peL_Lc6-c55HtLv1KiN67alhSri/exec'
+  APPS_SCRIPT_URL: 'https://script.google.com/macros/s/AKfycbzt1OB1CVxv87DN4lykhyWf0cCEkr46Aw3XGohxGX4k8Mdj19QjM3BHyZH4ii7Ni7SkwQ/execc'
 };
