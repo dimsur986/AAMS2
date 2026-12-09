@@ -473,9 +473,26 @@ textarea.form-control { resize: vertical; }
   align-items: center;
   justify-content: center;
   padding: 24px 16px;
-  background: linear-gradient(160deg, #EAF2FC 0%, #F4F7FB 50%, #E6EFFA 100%);
+  background: #0D2D57;
   position: relative;
   overflow: hidden;
+}
+.login-bg-video {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  z-index: 0;
+  pointer-events: none;
+}
+.login-bg-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+  pointer-events: none;
+  background:
+    linear-gradient(160deg, rgba(13, 45, 87, 0.78) 0%, rgba(18, 59, 112, 0.55) 55%, rgba(13, 45, 87, 0.80) 100%);
 }
 .login-bg-shape {
   position: absolute;
@@ -489,15 +506,28 @@ textarea.form-control { resize: vertical; }
   position: relative;
   width: 100%;
   max-width: 430px;
-  background: #FFFFFF;
-  border: 1px solid var(--border);
+  z-index: 2;
+  background: rgba(255, 255, 255, 0.95);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  border: 1px solid rgba(255, 255, 255, 0.6);
   border-radius: 18px;
   padding: 32px 28px;
-  box-shadow: 0 16px 44px rgba(18, 59, 112, 0.12);
+  box-shadow: 0 24px 60px rgba(5, 20, 45, 0.40);
 }
 .login-brand { text-align: center; margin-bottom: 22px; }
-.login-logos-row { display: flex; justify-content: center; margin-bottom: 12px; }
-.login-rsua-img { height: 42px; width: auto; object-fit: contain; }
+.login-logos-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16px;
+  margin-bottom: 16px;
+  padding-bottom: 16px;
+  border-bottom: 1px solid var(--border);
+}
+.login-rsua-img { height: 46px; width: auto; max-width: 42%; object-fit: contain; }
+.login-care-img { height: 40px; width: auto; max-width: 52%; object-fit: contain; }
+.login-logos-divider { width: 1px; height: 36px; background: var(--border-strong); flex: none; }
 .login-aams-mark { display: inline-flex; align-items: center; justify-content: center; gap: 9px; }
 .login-ecg-badge {
   width: 34px;
@@ -1343,6 +1373,9 @@ textarea.form-control { resize: vertical; }
 }
 
 @media (max-width: 420px) {
+  .login-logos-row { gap: 10px; }
+  .login-rsua-img { height: 38px; }
+  .login-care-img { height: 32px; }
   .kpi-grid, .kpi-grid--5 { grid-template-columns: 1fr 1fr; }
   .kpi-card { flex-direction: column; align-items: flex-start; }
   .login-card { padding: 24px 18px; }
@@ -1350,6 +1383,8 @@ textarea.form-control { resize: vertical; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
+  .login-bg-video { display: none; }
+  .login-shell { background: #0D2D57 url('assets/bg-login-poster.jpg') center / cover no-repeat; }
 }
 
 /* ============ Print Rules (Laporan & Label QR 8x6 cm) ============ */
@@ -1370,3 +1405,36 @@ textarea.form-control { resize: vertical; }
   .print-qr-sheet { display: flex !important; justify-content: center; align-items: center; padding: 20mm; }
 }
 .print-qr-sheet { display: none; font-family: Inter, sans-serif; }
+
+
+/* ============ Dashboard brand banner (logo RSUA + WE C.A.R.E) ============ */
+.dash-brand-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 20px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-left: 4px solid var(--primary);
+  border-radius: 14px;
+  padding: 12px 22px;
+  margin-bottom: 18px;
+  box-shadow: 0 1px 2px rgba(18, 59, 112, 0.05);
+}
+.dash-banner-rsua { height: 48px; width: auto; object-fit: contain; flex: none; }
+.dash-banner-care { height: 44px; width: auto; object-fit: contain; flex: none; }
+.dash-banner-text { flex: 1; min-width: 0; text-align: center; }
+.dash-banner-title {
+  font-family: 'Plus Jakarta Sans', 'Inter', sans-serif;
+  font-weight: 800;
+  font-size: 16px;
+  color: var(--navy);
+}
+.dash-banner-sub { font-size: 12px; color: var(--text-secondary); margin-top: 2px; }
+@media (max-width: 720px) {
+  .dash-brand-banner { padding: 10px 14px; gap: 12px; }
+  .dash-banner-text { display: none; }
+  .dash-banner-rsua { height: 38px; }
+  .dash-banner-care { height: 34px; }
+}
+@media print { .dash-brand-banner { display: none !important; } }

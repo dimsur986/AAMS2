@@ -7,7 +7,7 @@
 - `app.js` — Logika frontend ES6+ yang mempertahankan 100% kontrak API Google Apps Script (`Code.gs`), parameter QR `?asset=AST-001`, RBAC, dan validasi form.
 - `config.js` — Konfigurasi URL Web App Google Apps Script (`APPS_SCRIPT_URL`).
 - `.nojekyll` — Penanda statis GitHub Pages agar seluruh aset dimuat tanpa pemrosesan Jekyll.
-- `assets/` — Logo resmi RS Universitas Airlangga (`logo-rsua.png`) dan pendukung visual.
+- `assets/` — Logo RSUA (`logo-rsua.png`), logo WE C.A.R.E (`logo-we-care.png`), serta video latar login (`bg-login.mp4`, `bg-login-poster.jpg`).
 - `apps-script/Code.gs` — Backend Google Apps Script (kompatibel penuh dengan struktur Google Sheets existing + dukungan `updateUser` untuk edit role/aktivasi/reset password).
 - `apps-script/appsscript.json` — Manifest Google Apps Script (V8 Runtime, Asia/Jakarta).
 

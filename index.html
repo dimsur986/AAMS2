@@ -143,13 +143,17 @@
        MODUL 2: HALAMAN LOGIN DAN AUTENTIKASI
        ===================================================================== -->
   <section id="loginView" class="login-shell" aria-label="Halaman Masuk AAMS RSUA 2.0">
-    <div class="login-bg-shape login-bg-shape--top"></div>
-    <div class="login-bg-shape login-bg-shape--bottom"></div>
+    <video class="login-bg-video" autoplay muted loop playsinline preload="auto" poster="assets/bg-login-poster.jpg" aria-hidden="true" tabindex="-1">
+      <source src="assets/bg-login.mp4" type="video/mp4" />
+    </video>
+    <div class="login-bg-overlay" aria-hidden="true"></div>
 
     <div class="login-card">
       <div class="login-brand">
         <div class="login-logos-row">
           <img src="assets/logo-rsua.png" alt="Logo RS Universitas Airlangga" class="login-rsua-img" onerror="this.style.display='none'" />
+          <span class="login-logos-divider" aria-hidden="true"></span>
+          <img src="assets/logo-we-care.png" alt="Logo WE C.A.R.E" class="login-care-img" onerror="this.style.display='none'" />
         </div>
         <div class="login-aams-mark">
           <span class="login-ecg-badge" aria-hidden="true">
@@ -428,6 +432,14 @@
              MODUL 3: DASHBOARD UTAMA
              ================================================================= -->
         <section id="view-dashboard" class="page-view active" aria-label="Dashboard">
+          <div class="dash-brand-banner">
+            <img src="assets/logo-rsua.png" alt="Logo RS Universitas Airlangga" class="dash-banner-rsua" onerror="this.style.display='none'" />
+            <div class="dash-banner-text">
+              <div class="dash-banner-title">Smart Management. Safe Anesthesia.</div>
+              <div class="dash-banner-sub">Instalasi Anestesi • RS Universitas Airlangga</div>
+            </div>
+            <img src="assets/logo-we-care.png" alt="Logo WE C.A.R.E" class="dash-banner-care" onerror="this.style.display='none'" />
+          </div>
           <div class="page-toolbar-row">
             <div>
               <h1 class="page-title">Dashboard</h1>
