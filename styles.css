@@ -420,6 +420,7 @@ textarea.form-control { resize: vertical; }
   color: var(--navy);
   margin-bottom: 14px;
 }
+.public-report-hint { font-size: 12px; color: var(--text-secondary); margin: -6px 0 14px; line-height: 1.5; }
 .public-status-list { display: flex; flex-direction: column; }
 .public-status-row {
   display: flex;

@@ -53,7 +53,8 @@ const HEADERS = {
   AssetReports: [
     'id', 'reportDate', 'assetId', 'assetCode', 'assetName', 'location',
     'categoryIssue', 'urgency', 'description', 'reporterName', 'reporterRole',
-    'appliedAssetStatus', 'maintenanceId', 'status', 'resolvedBy', 'resolvedAt', 'createdAt'
+    'appliedAssetStatus', 'maintenanceId', 'status', 'resolvedBy', 'resolvedAt', 'createdAt',
+    'reportType', 'reporterContact', 'source', 'appliedLocation'
   ]
 };
 
@@ -111,6 +112,10 @@ function ensureDatabase() {
       sh.getRange(1, 1, 1, HEADERS[sheetName].length).setValues([HEADERS[sheetName]]);
       sh.setFrozenRows(1);
       createdAny = true;
+    } else if (sh.getLastColumn() < HEADERS[sheetName].length) {
+      // Migrasi aditif: sheet lama (mis. AssetReports pada deployment yang sudah berjalan)
+      // hanya ditambah kolom header baru di ujung kanan. Kolom & data lama TIDAK diubah/digeser.
+      sh.getRange(1, 1, 1, HEADERS[sheetName].length).setValues([HEADERS[sheetName]]);
     }
   });
 
@@ -233,8 +238,94 @@ function handleApiAction(action, data, token) {
         photoUrl: found.photoUrl,
         unitOwner: settings.departmentName || 'Instalasi Anestesi',
         hospitalName: settings.hospitalName || 'Rumah Sakit Universitas Airlangga'
-      }
+      },
+      locationOptions: String(settings.defaultLocations || '').split(',').map((s) => s.trim()).filter(Boolean)
     };
+  }
+
+  // 3B. ENDPOINT PUBLIK — LAPORKAN KERUSAKAN / PERPINDAHAN LOKASI (TANPA LOGIN, VIA SCAN QR)
+  // Catatan keamanan: laporan publik TIDAK PERNAH langsung mengubah status/lokasi aset.
+  // Laporan hanya tersimpan berstatus "Baru" dan menunggu verifikasi petugas (Admin/Teknisi)
+  // melalui menu Pelaporan Kerusakan sebelum berdampak ke data master Assets.
+  if (action === 'submitPublicAssetReport') {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(15000);
+    try {
+      const assetKey = String(data.assetId || data.assetCode || '').trim().toLowerCase();
+      const reportType = String(data.reportType || '').trim();
+      const reporterName = String(data.reporterName || '').trim();
+      const reporterContact = String(data.reporterContact || '').trim();
+      const description = String(data.description || '').trim();
+      const urgency = reportType === 'Perpindahan Lokasi' ? 'Informasi' : String(data.urgency || 'Segera (Hari Ini)').trim();
+      const foundLocation = String(data.location || '').trim();
+      const categoryIssue = reportType === 'Perpindahan Lokasi'
+        ? 'Perpindahan Lokasi'
+        : String(data.categoryIssue || '').trim();
+
+      if (!assetKey) throw new Error('Kode/ID aset tidak valid.');
+      if (['Kerusakan', 'Perpindahan Lokasi'].indexOf(reportType) < 0) {
+        throw new Error('Jenis laporan tidak valid.');
+      }
+      if (!reporterName || !reporterContact) {
+        throw new Error('Nama dan kontak/unit pelapor wajib diisi.');
+      }
+      if (!description) throw new Error('Deskripsi laporan wajib diisi.');
+      if (reportType === 'Kerusakan' && !categoryIssue) {
+        throw new Error('Kategori kendala wajib dipilih.');
+      }
+      if (reportType === 'Perpindahan Lokasi' && !foundLocation) {
+        throw new Error('Lokasi saat ini ditemukan wajib diisi.');
+      }
+
+      const assets = sheetToObjects(SHEETS.ASSETS);
+      const asset = assets.find((a) =>
+        String(a.id || '').trim().toLowerCase() === assetKey ||
+        String(a.assetCode || '').trim().toLowerCase() === assetKey
+      );
+      if (!asset) throw new Error('Aset tidak ditemukan di database.');
+
+      const ts = nowIso();
+      const reportId = generateId('RPT');
+      const reportRec = {
+        id: reportId,
+        reportDate: todayIso(),
+        assetId: asset.id,
+        assetCode: asset.assetCode,
+        assetName: asset.assetName,
+        location: foundLocation || asset.location,
+        categoryIssue: categoryIssue || 'Lainnya',
+        urgency: urgency,
+        description: description,
+        reporterName: reporterName,
+        reporterRole: 'Publik (Non-Petugas)',
+        appliedAssetStatus: '',
+        maintenanceId: '',
+        status: 'Baru',
+        resolvedBy: '',
+        resolvedAt: '',
+        createdAt: ts,
+        reportType: reportType,
+        reporterContact: reporterContact,
+        source: 'Publik-QR',
+        appliedLocation: ''
+      };
+      appendObject(SHEETS.REPORTS, reportRec);
+
+      appendAudit(
+        reporterName + ' (Publik)',
+        'Pelaporan Kerusakan',
+        'CREATE_PUBLIC_REPORT',
+        'Laporan publik ' + reportId + ' untuk ' + asset.assetCode + ' (' + reportType + ' • ' + (reporterContact || '-') + ')',
+        'Sukses'
+      );
+
+      return {
+        ok: true,
+        report: { id: reportId, assetCode: asset.assetCode, assetName: asset.assetName, reportType: reportType }
+      };
+    } finally {
+      lock.releaseLock();
+    }
   }
 
   // 4. VALIDASI SESI & RBAC UNTUK SEMUA AKSI PRIVAT
@@ -254,6 +345,10 @@ function handleApiAction(action, data, token) {
   if (action === 'saveAsset' && !canEditAsset) {
     appendAudit(actorName, 'Security', 'RBAC_DENIED', 'Akses ditolak untuk mengubah master aset (Role: ' + role + ')', 'Gagal');
     return { ok: false, error: 'Akses ditolak: Peran Anda tidak memiliki izin menambah atau mengubah data master aset.' };
+  }
+  if ((action === 'verifyAssetReport' || action === 'rejectAssetReport') && !canEditAsset) {
+    appendAudit(actorName, 'Security', 'RBAC_DENIED', 'Akses ditolak untuk aksi ' + action + ' (Role: ' + role + ')', 'Gagal');
+    return { ok: false, error: 'Akses ditolak: Hanya Admin atau Teknisi Medis / Kalibrasi yang dapat memverifikasi/menolak laporan.' };
   }
 
   // 5. GET ALL DATA
@@ -575,7 +670,11 @@ function handleApiAction(action, data, token) {
         status: maintenanceId ? 'Diproses' : 'Baru',
         resolvedBy: '',
         resolvedAt: '',
-        createdAt: ts
+        createdAt: ts,
+        reportType: categoryIssue === 'Perpindahan Lokasi' ? 'Perpindahan Lokasi' : 'Kerusakan',
+        reporterContact: '',
+        source: 'Internal-Petugas',
+        appliedLocation: currentLocation && currentLocation !== asset.location ? currentLocation : ''
       };
       appendObject(SHEETS.REPORTS, reportRec);
 
@@ -632,6 +731,135 @@ function handleApiAction(action, data, token) {
       }
 
       appendAudit(actorName, 'Pelaporan QR', 'RESOLVE_REPORT', 'Menyelesaikan laporan ' + id + ' (' + rep.assetCode + ')', 'Sukses');
+      return { ok: true };
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  // 9D. VERIFIKASI & TERAPKAN LAPORAN (KHUSUS LAPORAN BERSTATUS "Baru", UMUMNYA DARI PUBLIK)
+  // Begitu diverifikasi, status/lokasi aset diterapkan OTOMATIS dan tiket tindak lanjut
+  // Pemeliharaan/Kalibrasi dibuat (untuk laporan Kerusakan). Khusus Perpindahan Lokasi,
+  // perubahan lokasi juga dicatat sebagai riwayat Mutasi resmi.
+  if (action === 'verifyAssetReport') {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(15000);
+    try {
+      const id = String(data.id || '').trim();
+      const reports = sheetToObjects(SHEETS.REPORTS);
+      const rep = reports.find((r) => String(r.id) === id);
+      if (!rep) throw new Error('Data laporan tidak ditemukan.');
+      if (rep.status !== 'Baru') throw new Error('Laporan ini sudah pernah diverifikasi/diproses sebelumnya.');
+
+      const assets = sheetToObjects(SHEETS.ASSETS);
+      const asset = assets.find((a) =>
+        String(a.id) === String(rep.assetId) ||
+        String(a.assetCode).toLowerCase() === String(rep.assetCode).toLowerCase()
+      );
+      if (!asset) throw new Error('Aset terkait laporan ini tidak ditemukan.');
+
+      const ts = nowIso();
+      const today = todayIso();
+      const isMove = rep.reportType === 'Perpindahan Lokasi';
+      let nextAssetStatus = asset.status;
+      let appliedLocation = '';
+      const assetPatch = { updatedAt: ts };
+      let shouldUpdateAsset = false;
+
+      if (isMove) {
+        if (rep.location && rep.location !== asset.location) {
+          assetPatch.location = rep.location;
+          appliedLocation = rep.location;
+          shouldUpdateAsset = true;
+          appendObject(SHEETS.MUTATIONS, {
+            id: generateId('MUT'),
+            date: today,
+            assetCode: asset.assetCode,
+            assetName: asset.assetName,
+            fromLocation: asset.location,
+            toLocation: rep.location,
+            officer: actorName + ' (Verifikasi Laporan ' + rep.id + ')',
+            status: 'Selesai',
+            notes: 'Berdasarkan laporan perpindahan lokasi dari ' + rep.reporterName + ' (' + rep.source + ')',
+            createdAt: ts
+          });
+        }
+      } else {
+        if (rep.categoryIssue === 'Butuh Kalibrasi') {
+          nextAssetStatus = 'Butuh Kalibrasi';
+        } else if (rep.urgency === 'Darurat (Hentikan Pakai)') {
+          nextAssetStatus = rep.categoryIssue === 'Rusak Berat' ? 'Rusak Berat' : 'Dalam Perbaikan';
+        } else {
+          nextAssetStatus = 'Dalam Perbaikan';
+        }
+        if (nextAssetStatus !== asset.status) {
+          assetPatch.status = nextAssetStatus;
+          shouldUpdateAsset = true;
+        }
+      }
+      if (shouldUpdateAsset) {
+        updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, assetPatch));
+      }
+
+      // Buat tiket tindak lanjut Pemeliharaan/Kalibrasi untuk laporan Kerusakan
+      let maintenanceId = '';
+      if (!isMove) {
+        const isCal = rep.categoryIssue === 'Butuh Kalibrasi';
+        const mntRec = {
+          id: generateId('MNT'),
+          assetCode: asset.assetCode,
+          assetName: asset.assetName,
+          location: assetPatch.location || asset.location,
+          activityType: isCal ? 'Kalibrasi' : 'Maintenance',
+          scheduleDate: today,
+          completedDate: '',
+          status: rep.urgency === 'Darurat (Hentikan Pakai)' ? 'In Progress' : 'Terjadwal',
+          pic: 'Teknisi Medis / Kalibrasi',
+          notes: '[' + rep.id + ' • ' + (rep.source || '-') + '] ' + rep.categoryIssue + ': ' + rep.description + ' (Pelapor: ' + rep.reporterName + ')',
+          createdAt: ts
+        };
+        appendObject(SHEETS.MAINTENANCE, mntRec);
+        maintenanceId = mntRec.id;
+      }
+
+      const isDone = isMove; // Perpindahan lokasi selesai begitu diverifikasi & diterapkan
+      updateRowById(SHEETS.REPORTS, id, Object.assign({}, rep, {
+        appliedAssetStatus: isMove ? rep.appliedAssetStatus : nextAssetStatus,
+        appliedLocation: appliedLocation,
+        maintenanceId: maintenanceId,
+        status: isDone ? 'Selesai' : 'Diproses',
+        resolvedBy: isDone ? actorName : rep.resolvedBy,
+        resolvedAt: isDone ? ts : rep.resolvedAt
+      }));
+
+      appendAudit(actorName, 'Pelaporan Kerusakan', 'VERIFY_REPORT', 'Memverifikasi & menerapkan laporan ' + id + ' (' + asset.assetCode + ' • ' + rep.reportType + ')', 'Sukses');
+      return { ok: true };
+    } finally {
+      lock.releaseLock();
+    }
+  }
+
+  // 9E. TOLAK / ARSIPKAN LAPORAN (laporan keliru, duplikat, atau tidak relevan)
+  if (action === 'rejectAssetReport') {
+    const lock = LockService.getScriptLock();
+    lock.waitLock(15000);
+    try {
+      const id = String(data.id || '').trim();
+      const reason = String(data.reason || '').trim();
+      const reports = sheetToObjects(SHEETS.REPORTS);
+      const rep = reports.find((r) => String(r.id) === id);
+      if (!rep) throw new Error('Data laporan tidak ditemukan.');
+      if (rep.status !== 'Baru') throw new Error('Hanya laporan berstatus Baru yang dapat ditolak/diarsipkan.');
+
+      const ts = nowIso();
+      updateRowById(SHEETS.REPORTS, id, Object.assign({}, rep, {
+        status: 'Ditolak',
+        resolvedBy: actorName,
+        resolvedAt: ts,
+        description: rep.description + (reason ? ' [Ditolak: ' + reason + ']' : '')
+      }));
+
+      appendAudit(actorName, 'Pelaporan Kerusakan', 'REJECT_REPORT', 'Menolak/mengarsipkan laporan ' + id + ' (' + rep.assetCode + ')' + (reason ? ' — ' + reason : ''), 'Sukses');
       return { ok: true };
     } finally {
       lock.releaseLock();

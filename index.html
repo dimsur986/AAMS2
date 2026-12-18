@@ -116,6 +116,24 @@
             </div>
           </div>
 
+          <div class="public-card public-report-card">
+            <div class="public-section-label">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2">
+                <path d="M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 1 5.4-5.4l-3 3-2-2z" />
+              </svg>
+              <span>Temukan Masalah pada Alat Ini?</span>
+            </div>
+            <p class="public-report-hint">Laporan Anda langsung masuk ke tim Instalasi Anestesi RSUA, tanpa perlu login.</p>
+            <button type="button" class="btn btn-primary btn-block" data-public-report="Kerusakan">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M14.7 6.3a4 4 0 0 1-5.4 5.4L4 17v3h3l5.3-5.3a4 4 0 0 1 5.4-5.4l-3 3-2-2z" /></svg>
+              Laporkan Kerusakan
+            </button>
+            <button type="button" class="btn btn-outline btn-block mt-2" data-public-report="Perpindahan Lokasi">
+              <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.2" aria-hidden="true"><path d="M12 22s7-5.5 7-11a7 7 0 1 0-14 0c0 5.5 7 11 7 11z" /><circle cx="12" cy="11" r="2.4" /></svg>
+              Laporkan Perpindahan Lokasi
+            </button>
+          </div>
+
           <div class="public-card public-access-card">
             <div class="public-restricted-banner">
               <div class="public-restricted-icon" aria-hidden="true">🔒</div>
@@ -304,10 +322,10 @@
         </div>
 
         <div class="nav-group">
-          <div class="nav-group-label">PEMELIHARAAN &amp; KALIBRASI</div>
-          <button type="button" class="nav-item" data-route="maintenance" data-tooltip="Pemeliharaan">
-            <span class="nav-icon">🛠️</span>
-            <span class="nav-label">Pemeliharaan</span>
+          <div class="nav-group-label">PELAPORAN &amp; KALIBRASI</div>
+          <button type="button" class="nav-item" data-route="maintenance" data-tooltip="Pelaporan Kerusakan">
+            <span class="nav-icon">🧰</span>
+            <span class="nav-label">Pelaporan Kerusakan</span>
           </button>
           <button type="button" class="nav-item" data-route="calibration" data-tooltip="Kalibrasi">
             <span class="nav-icon">📏</span>
@@ -916,6 +934,120 @@
         <!-- =================================================================
              MODUL 6: PEMELIHARAAN & KALIBRASI
              ================================================================= -->
+        <section id="view-asset-reports" class="page-view" aria-label="Pelaporan Kerusakan">
+          <div class="page-toolbar-row">
+            <div>
+              <h1 class="page-title">Pelaporan Kerusakan</h1>
+              <p class="page-subtitle">Rekap laporan kerusakan &amp; perpindahan lokasi dari publik (scan QR) maupun petugas</p>
+            </div>
+          </div>
+
+          <div class="kpi-grid kpi-grid--4">
+            <div class="kpi-card">
+              <div class="kpi-icon kpi-icon--danger">🆕</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Laporan Baru</div>
+                <div id="repKpiNew" class="kpi-value">0</div>
+                <div class="kpi-caption">Menunggu verifikasi</div>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon kpi-icon--warning">🔧</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Diproses</div>
+                <div id="repKpiProcessing" class="kpi-value">0</div>
+                <div class="kpi-caption">Tindak lanjut berjalan</div>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon kpi-icon--success">✔️</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Selesai</div>
+                <div id="repKpiDone" class="kpi-value">0</div>
+                <div class="kpi-caption">Sudah ditangani</div>
+              </div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-icon kpi-icon--accent">📱</div>
+              <div class="kpi-body">
+                <div class="kpi-label">Dari Publik (QR)</div>
+                <div id="repKpiPublic" class="kpi-value">0</div>
+                <div class="kpi-caption">Tanpa login</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="card" style="padding-bottom:10px">
+            <div class="tabs-bar" role="tablist" style="margin-bottom:0;border-bottom:0">
+              <button type="button" class="tab-btn active" data-rep-tab="all">Semua</button>
+              <button type="button" class="tab-btn" data-rep-tab="Baru">Baru</button>
+              <button type="button" class="tab-btn" data-rep-tab="Diproses">Diproses</button>
+              <button type="button" class="tab-btn" data-rep-tab="Selesai">Selesai</button>
+              <button type="button" class="tab-btn" data-rep-tab="Ditolak">Ditolak</button>
+            </div>
+          </div>
+
+          <div class="card filter-toolbar-card">
+            <div class="filter-grid filter-grid--4">
+              <div class="form-group">
+                <label for="repFilterSearch" class="form-label-sm">Cari Kode / Nama Aset</label>
+                <input type="text" id="repFilterSearch" class="form-control form-control-sm" placeholder="Ketik kode atau nama alat..." />
+              </div>
+              <div class="form-group">
+                <label for="repFilterType" class="form-label-sm">Jenis Laporan</label>
+                <select id="repFilterType" class="form-control form-control-sm">
+                  <option value="">Semua Jenis</option>
+                  <option value="Kerusakan">Kerusakan</option>
+                  <option value="Perpindahan Lokasi">Perpindahan Lokasi</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="repFilterSource" class="form-label-sm">Sumber</label>
+                <select id="repFilterSource" class="form-control form-control-sm">
+                  <option value="">Semua Sumber</option>
+                  <option value="Publik-QR">Publik (Scan QR)</option>
+                  <option value="Internal-Petugas">Petugas (Login)</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label for="repFilterUrgency" class="form-label-sm">Urgensi</label>
+                <select id="repFilterUrgency" class="form-control form-control-sm">
+                  <option value="">Semua Urgensi</option>
+                  <option value="Darurat (Hentikan Pakai)">Darurat</option>
+                  <option value="Segera (Hari Ini)">Segera</option>
+                  <option value="Rutin">Rutin</option>
+                  <option value="Informasi">Informasi</option>
+                </select>
+              </div>
+            </div>
+            <div class="filter-actions-row">
+              <span id="repCountLabel" class="caption-text">0 laporan</span>
+              <button type="button" id="resetRepFiltersBtn" class="btn btn-outline btn-sm">Reset Filter</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="table-responsive">
+              <table class="data-table mobile-cards-table">
+                <thead>
+                  <tr>
+                    <th>Tanggal</th>
+                    <th>Aset</th>
+                    <th>Jenis</th>
+                    <th>Urgensi</th>
+                    <th>Deskripsi</th>
+                    <th>Pelapor</th>
+                    <th>Sumber</th>
+                    <th>Status</th>
+                    <th>Aksi</th>
+                  </tr>
+                </thead>
+                <tbody id="repTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </section>
+
         <section id="view-maintenance" class="page-view" aria-label="Pemeliharaan dan Kalibrasi">
           <div class="page-toolbar-row">
             <div>
@@ -1502,6 +1634,68 @@
           </div>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- MODAL: PELAPORAN PUBLIK (TANPA LOGIN, HASIL SCAN QR) -->
+  <div id="publicReportModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="publicReportModalTitle">
+    <div class="modal-card">
+      <div class="modal-header">
+        <h3 id="publicReportModalTitle" class="modal-title">Laporkan Kerusakan</h3>
+        <button type="button" class="modal-close-btn" data-close-modal="publicReportModal">&times;</button>
+      </div>
+      <form id="publicReportForm" class="modal-body">
+        <input type="hidden" id="pubReportAssetId" />
+        <input type="hidden" id="pubReportType" value="Kerusakan" />
+        <div class="form-group">
+          <label for="pubReportAssetCode" class="form-label">Kode &amp; Nama Aset</label>
+          <input type="text" id="pubReportAssetCode" class="form-control" readonly />
+        </div>
+        <div class="form-row-2">
+          <div class="form-group">
+            <label for="pubReporterName" class="form-label">Nama Anda <span class="req">*</span></label>
+            <input type="text" id="pubReporterName" class="form-control" required placeholder="Nama lengkap" />
+          </div>
+          <div class="form-group">
+            <label for="pubReporterContact" class="form-label">Kontak / Unit Kerja <span class="req">*</span></label>
+            <input type="text" id="pubReporterContact" class="form-control" required placeholder="No. HP/WA atau nama unit" />
+          </div>
+        </div>
+        <div id="pubReportDamageFields">
+          <div class="form-row-2">
+            <div class="form-group">
+              <label for="pubReportCategory" class="form-label">Kategori Kendala <span class="req">*</span></label>
+              <select id="pubReportCategory" class="form-control">
+                <option value="Gangguan Fungsi">Gangguan Fungsi / Error</option>
+                <option value="Butuh Kalibrasi">Butuh Kalibrasi / Akurasi</option>
+                <option value="Aksesoris / Sensor">Aksesoris / Kabel / Sensor</option>
+                <option value="Daya / Baterai">Daya / Baterai</option>
+                <option value="Rusak Berat">Rusak Berat</option>
+              </select>
+            </div>
+            <div class="form-group">
+              <label for="pubReportUrgency" class="form-label">Tingkat Urgensi <span class="req">*</span></label>
+              <select id="pubReportUrgency" class="form-control">
+                <option value="Darurat (Hentikan Pakai)">Darurat (Hentikan Pakai)</option>
+                <option value="Segera (Hari Ini)" selected>Segera (Cek Hari Ini)</option>
+                <option value="Rutin">Rutin / Catatan Ringan</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <div id="pubReportLocationField" class="form-group hidden">
+          <label for="pubReportLocation" class="form-label">Lokasi Saat Ini Ditemukan <span class="req">*</span></label>
+          <select id="pubReportLocation" class="form-control"></select>
+        </div>
+        <div class="form-group">
+          <label for="pubReportDescription" class="form-label">Deskripsi <span class="req">*</span></label>
+          <textarea id="pubReportDescription" class="form-control" rows="3" required placeholder="Jelaskan kondisi/gejala yang Anda lihat atau temukan..."></textarea>
+        </div>
+        <div class="modal-footer">
+          <button type="button" class="btn btn-outline" data-close-modal="publicReportModal">Batal</button>
+          <button type="submit" class="btn btn-primary" id="submitPublicReportBtn">Kirim Laporan</button>
+        </div>
+      </form>
     </div>
   </div>
 

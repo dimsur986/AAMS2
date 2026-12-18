@@ -96,9 +96,11 @@ const State = {
   filters: { code: '', name: '', category: '', condition: '', location: '', status: '', calibration: '' },
   sort: { key: 'assetCode', dir: 'asc' }, page: 1, pageSize: 10,
   dash: { category: '', location: '', status: '' },
-  opsTab: 'mutations', maintTab: 'all', maintPreset: '', detailId: null, detailTab: 'info',
+  opsTab: 'mutations', maintTab: 'all', maintPreset: '', repTab: 'all', detailId: null, detailTab: 'info',
   migFile: null, charts: {},
   publicAssetId: null,
+  publicAsset: null,
+  publicLocationOptions: [],
   pendingAssetRedirect: null
 };
 
@@ -199,6 +201,8 @@ function showPublicAssetView(assetId) {
         throw new Error((r && r.error) || 'Data aset tidak ditemukan pada sistem RS Universitas Airlangga.');
       }
       const a = r.asset;
+      State.publicAsset = a;
+      State.publicLocationOptions = r.locationOptions || [];
       $('publicPhotoWrap').innerHTML = a.photoUrl
         ? '<img alt="' + esc(a.assetName) + '" src="' + esc(a.photoUrl) + '">'
         : '<span aria-hidden="true">🩺</span>';
@@ -218,6 +222,63 @@ function showPublicAssetView(assetId) {
       $('publicErrorText').textContent = err.message;
       $('publicErrorBox').classList.remove('hidden');
     });
+}
+
+function openPublicReportModal(reportType) {
+  const a = State.publicAsset;
+  if (!a) return;
+  $('publicReportForm').reset();
+  $('pubReportType').value = reportType;
+  $('pubReportAssetId').value = a.id;
+  $('pubReportAssetCode').value = a.assetCode + ' — ' + a.assetName;
+  $('publicReportModalTitle').textContent = reportType === 'Perpindahan Lokasi' ? 'Laporkan Perpindahan Lokasi' : 'Laporkan Kerusakan';
+  $('pubReportDamageFields').classList.toggle('hidden', reportType === 'Perpindahan Lokasi');
+  $('pubReportLocationField').classList.toggle('hidden', reportType !== 'Perpindahan Lokasi');
+  if (reportType === 'Perpindahan Lokasi') {
+    fillSelect($('pubReportLocation'), State.publicLocationOptions, 'Pilih lokasi...', false);
+  }
+  openModal('publicReportModal');
+}
+async function submitPublicReport(ev) {
+  ev.preventDefault();
+  const reportType = $('pubReportType').value;
+  const payload = {
+    assetId: $('pubReportAssetId').value.trim(),
+    reportType: reportType,
+    reporterName: $('pubReporterName').value.trim(),
+    reporterContact: $('pubReporterContact').value.trim(),
+    description: $('pubReportDescription').value.trim()
+  };
+  if (reportType === 'Perpindahan Lokasi') {
+    payload.location = $('pubReportLocation').value;
+  } else {
+    payload.categoryIssue = $('pubReportCategory').value;
+    payload.urgency = $('pubReportUrgency').value;
+  }
+  if (!payload.reporterName || !payload.reporterContact) {
+    toast('Nama dan kontak/unit Anda wajib diisi.', 'error');
+    return;
+  }
+  if (!payload.description) {
+    toast('Deskripsi laporan wajib diisi.', 'error');
+    return;
+  }
+  if (reportType === 'Perpindahan Lokasi' && !payload.location) {
+    toast('Lokasi saat ini ditemukan wajib dipilih.', 'error');
+    return;
+  }
+  const btn = $('submitPublicReportBtn');
+  btn.disabled = true;
+  try {
+    const r = await rawCall('submitPublicAssetReport', payload);
+    if (!r || r.ok === false) throw new Error((r && r.error) || 'Laporan gagal dikirim.');
+    toast('Laporan ' + r.report.id + ' terkirim. Terima kasih, tim kami akan menindaklanjuti.', 'success');
+    closeModal('publicReportModal');
+  } catch (e) {
+    toast(e.message, 'error');
+  } finally {
+    btn.disabled = false;
+  }
 }
 
 /* ============ Domain helpers ============ */
@@ -261,7 +322,7 @@ function getAttention() {
   });
   State.data.maintenance.forEach((m) => {
     const e = maintEff(m);
-    if (e === 'Terlambat' || e === 'Pending') items.push({ kind: 'maint', title: (m.activityType || 'Kegiatan') + (e === 'Terlambat' ? ' terlambat' : ' tertunda'), sub: m.assetCode + ' — jadwal ' + fmtDate(m.scheduleDate), code: m.assetCode, route: 'maintenance' });
+    if (e === 'Terlambat' || e === 'Pending') items.push({ kind: 'maint', title: (m.activityType || 'Kegiatan') + (e === 'Terlambat' ? ' terlambat' : ' tertunda'), sub: m.assetCode + ' — jadwal ' + fmtDate(m.scheduleDate), code: m.assetCode, route: 'calibration' });
   });
   return items;
 }
@@ -366,7 +427,7 @@ const ROUTES = {
   mutations: { view: 'view-mutations', title: 'Mutasi', nav: 'mutations' },
   loans: { view: 'view-mutations', title: 'Peminjaman', nav: 'loans' },
   calibration: { view: 'view-maintenance', title: 'Kalibrasi', nav: 'calibration' },
-  maintenance: { view: 'view-maintenance', title: 'Pemeliharaan', nav: 'maintenance' },
+  maintenance: { view: 'view-asset-reports', title: 'Pelaporan Kerusakan', nav: 'maintenance' },
   migration: { view: 'view-migration', title: 'Migrasi Data', nav: 'migration' },
   reports: { view: 'view-migration', title: 'Laporan', nav: 'reports' },
   audit: { view: 'view-audit', title: 'Audit Trail', nav: 'audit' },
@@ -386,7 +447,7 @@ function setRoute(route) {
   if (route === 'loans') State.opsTab = 'loans';
   if (route === 'mutations') State.opsTab = 'mutations';
   if (route === 'calibration') { State.maintTab = 'Kalibrasi'; State.maintPreset = 'Kalibrasi'; State.maintPresetPending = true; }
-  if (route === 'maintenance') { State.maintTab = 'Maintenance'; State.maintPreset = 'Maintenance'; State.maintPresetPending = true; }
+  if (route === 'maintenance') { State.repTab = 'all'; }
   $$('.page-view').forEach((v) => v.classList.toggle('active', v.id === cfg.view));
   $$('.nav-item').forEach((n) => n.classList.toggle('active', n.getAttribute('data-route') === cfg.nav));
   $('topbarTitle').textContent = cfg.title;
@@ -407,7 +468,8 @@ function renderCurrent() {
     case 'categories': renderCategories(); break;
     case 'locations': renderLocations(); break;
     case 'mutations': case 'loans': renderOps(); break;
-    case 'calibration': case 'maintenance': renderMaintenance(); break;
+    case 'calibration': renderMaintenance(); break;
+    case 'maintenance': renderAssetReportsPage(); break;
     case 'migration': case 'reports': renderMigrationPage(); break;
     case 'audit': renderAudit(); break;
     case 'users': renderUsers(); break;
@@ -920,20 +982,32 @@ function detailTabHtml(a, tab) {
   }
   if (tab === 'reports') {
     const reps = (State.data.reports || []).filter(same);
+    const editor = canEditMasterAsset();
     return miniTable(
-      ['Tanggal', 'Kategori', 'Urgensi', 'Deskripsi', 'Pelapor', 'Tiket MNT', 'Status', 'Aksi'],
-      reps.map((r) => [
-        esc(fmtDate(r.reportDate)),
-        esc(r.categoryIssue),
-        badgeFor(r.urgency),
-        esc(r.description),
-        esc(r.reporterName),
-        esc(r.maintenanceId || '-'),
-        badgeFor(r.status),
-        r.status !== 'Selesai'
-          ? '<button type="button" class="btn btn-outline btn-xs" data-resolve-report="' + esc(r.id) + '">Selesaikan</button>'
-          : '<span class="cell-muted">Selesai</span>'
-      ])
+      ['Tanggal', 'Jenis', 'Urgensi', 'Deskripsi', 'Pelapor', 'Sumber', 'Status', 'Aksi'],
+      reps.map((r) => {
+        let actionHtml = '<span class="cell-muted">-</span>';
+        if (r.status === 'Baru') {
+          actionHtml = editor
+            ? '<div class="button-group-inline">' +
+                '<button type="button" class="btn btn-primary btn-xs" data-verify-report="' + esc(r.id) + '">Verifikasi</button>' +
+                '<button type="button" class="btn btn-outline btn-xs" data-reject-report="' + esc(r.id) + '">Tolak</button>' +
+              '</div>'
+            : '<span class="cell-muted">Menunggu staf</span>';
+        } else if (r.status === 'Diproses') {
+          actionHtml = '<button type="button" class="btn btn-outline btn-xs" data-resolve-report="' + esc(r.id) + '">Selesaikan</button>';
+        }
+        return [
+          esc(fmtDate(r.reportDate)),
+          esc(r.reportType || r.categoryIssue),
+          badgeFor(r.urgency),
+          esc(r.description),
+          esc(r.reporterName) + (r.reporterContact ? '<div class="caption-text">' + esc(r.reporterContact) + '</div>' : ''),
+          r.source === 'Publik-QR' ? '📱 Publik' : '👤 Petugas',
+          badgeFor(r.status),
+          actionHtml
+        ];
+      })
     );
   }
   if (tab === 'mut') {
@@ -1066,6 +1140,78 @@ function renderMaintenance() {
   }).join('')
     : '<tr><td colspan="8" class="cell-muted">Belum ada catatan kegiatan yang sesuai filter.</td></tr>';
 }
+/* ============ Pelaporan Kerusakan (Rekap Lintas-Aset) ============ */
+function renderAssetReportsPage() {
+  $$('[data-rep-tab]').forEach((b) => {
+    b.classList.toggle('active', b.getAttribute('data-rep-tab') === (State.repTab || 'all'));
+  });
+
+  const all = State.data.reports || [];
+  $('repKpiNew').textContent = all.filter((r) => r.status === 'Baru').length;
+  $('repKpiProcessing').textContent = all.filter((r) => r.status === 'Diproses').length;
+  $('repKpiDone').textContent = all.filter((r) => r.status === 'Selesai').length;
+  $('repKpiPublic').textContent = all.filter((r) => r.source === 'Publik-QR').length;
+
+  const qSearch = ($('repFilterSearch') ? $('repFilterSearch').value : '').trim().toLowerCase();
+  const type = $('repFilterType').value, source = $('repFilterSource').value, urgency = $('repFilterUrgency').value;
+  const statusTab = State.repTab || 'all';
+  const rows = all.filter((r) =>
+    (!qSearch || String(r.assetCode).toLowerCase().includes(qSearch) || String(r.assetName).toLowerCase().includes(qSearch)) &&
+    (statusTab === 'all' || r.status === statusTab) &&
+    (!type || r.reportType === type) &&
+    (!source || r.source === source) &&
+    (!urgency || r.urgency === urgency))
+    .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
+
+  $('repCountLabel').textContent = rows.length + ' laporan' + (rows.length !== all.length ? ' (dari ' + all.length + ')' : '');
+  const editor = canEditMasterAsset();
+  $('repTableBody').innerHTML = rows.length ? rows.map((r) => {
+    let actionsHtml = '<span class="cell-muted">-</span>';
+    if (r.status === 'Baru') {
+      actionsHtml = editor
+        ? '<div class="button-group-inline">' +
+            '<button type="button" class="btn btn-primary btn-xs" data-verify-report="' + esc(r.id) + '">Verifikasi</button>' +
+            '<button type="button" class="btn btn-outline btn-xs" data-reject-report="' + esc(r.id) + '">Tolak</button>' +
+          '</div>'
+        : '<span class="cell-muted">Menunggu staf</span>';
+    } else if (r.status === 'Diproses') {
+      actionsHtml = '<button type="button" class="btn btn-outline btn-xs" data-resolve-report="' + esc(r.id) + '">Selesaikan</button>';
+    }
+    return '<tr>' +
+      '<td data-label="Tanggal">' + esc(fmtDate(r.reportDate)) + '</td>' +
+      '<td data-label="Aset"><strong>' + esc(r.assetCode) + '</strong><div class="caption-text">' + esc(r.assetName) + '</div></td>' +
+      '<td data-label="Jenis">' + esc(r.reportType || r.categoryIssue) + '</td>' +
+      '<td data-label="Urgensi">' + badgeFor(r.urgency) + '</td>' +
+      '<td data-label="Deskripsi">' + esc(r.description) + '</td>' +
+      '<td data-label="Pelapor">' + esc(r.reporterName) + (r.reporterContact ? '<div class="caption-text">' + esc(r.reporterContact) + '</div>' : '') + '</td>' +
+      '<td data-label="Sumber">' + (r.source === 'Publik-QR' ? '📱 Publik' : '👤 Petugas') + '</td>' +
+      '<td data-label="Status">' + badgeFor(r.status) + '</td>' +
+      '<td data-label="Aksi">' + actionsHtml + '</td></tr>';
+  }).join('')
+    : '<tr><td colspan="9" class="cell-muted">Belum ada laporan yang sesuai filter.</td></tr>';
+}
+async function verifyAssetReport(id) {
+  const ok = await askConfirm(
+    'Verifikasi Laporan',
+    'Status/lokasi aset akan diperbarui otomatis sesuai isi laporan ini, dan tiket tindak lanjut akan dibuat bila diperlukan. Lanjutkan?',
+    'Ya, Verifikasi'
+  );
+  if (!ok) return;
+  try {
+    await api('verifyAssetReport', { id: id });
+    toast('Laporan diverifikasi dan diterapkan ke data aset.', 'success');
+    await reload({ silent: true });
+  } catch (e) { toast(e.message, 'error'); await refreshData(true).catch(() => {}); }
+}
+async function rejectAssetReport(id) {
+  const reason = (window.prompt('Alasan menolak/mengarsipkan laporan ini (opsional):') || '').trim();
+  try {
+    await api('rejectAssetReport', { id: id, reason: reason });
+    toast('Laporan ditolak/diarsipkan.', 'success');
+    await reload({ silent: true });
+  } catch (e) { toast(e.message, 'error'); await refreshData(true).catch(() => {}); }
+}
+
 function openMaintModal(code) {
   $('maintForm').reset();
   populateStaticSelects();
@@ -1621,6 +1767,15 @@ function bindEvents() {
     State.maintTab = 'all';
     renderMaintenance();
   });
+  if ($('repFilterSearch')) $('repFilterSearch').addEventListener('input', debounce(renderAssetReportsPage, 180));
+  ['repFilterType', 'repFilterSource', 'repFilterUrgency'].forEach((id) => $(id).addEventListener('change', renderAssetReportsPage));
+  $('resetRepFiltersBtn').addEventListener('click', () => {
+    if ($('repFilterSearch')) $('repFilterSearch').value = '';
+    ['repFilterType', 'repFilterSource', 'repFilterUrgency'].forEach((id) => { $(id).value = ''; });
+    State.repTab = 'all';
+    renderAssetReportsPage();
+  });
+  if ($('publicReportForm')) $('publicReportForm').addEventListener('submit', submitPublicReport);
   $('openMutationModalBtn').addEventListener('click', () => openOpsModal('mutation'));
   $('openLoanModalBtn').addEventListener('click', () => openOpsModal('loan'));
   $('opsTransForm').addEventListener('submit', submitOps);
@@ -1701,7 +1856,11 @@ function bindEvents() {
     }
     if ((el = q('[data-ops-tab]'))) { State.opsTab = el.getAttribute('data-ops-tab'); renderOps(); return; }
     if ((el = q('[data-return-loan]'))) { returnLoan(el.getAttribute('data-return-loan')); return; }
+    if ((el = q('[data-rep-tab]'))) { State.repTab = el.getAttribute('data-rep-tab'); renderAssetReportsPage(); return; }
+    if ((el = q('[data-verify-report]'))) { verifyAssetReport(el.getAttribute('data-verify-report')); return; }
+    if ((el = q('[data-reject-report]'))) { rejectAssetReport(el.getAttribute('data-reject-report')); return; }
     if ((el = q('[data-resolve-report]'))) { resolveAssetReport(el.getAttribute('data-resolve-report')); return; }
+    if ((el = q('[data-public-report]'))) { openPublicReportModal(el.getAttribute('data-public-report')); return; }
     if ((el = q('[data-edit-user]'))) { openEditUserModal(el.getAttribute('data-edit-user')); return; }
     if ((el = q('[data-jump-field]'))) { const f = {}; f[el.getAttribute('data-jump-field')] = el.getAttribute('data-jump-value'); jumpToAssets(f); return; }
     if (t.id === 'qrDownloadBtn') { downloadQr(); return; }
