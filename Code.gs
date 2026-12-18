@@ -250,9 +250,9 @@ function handleApiAction(action, data, token) {
       const assetKey = String(data.assetId || data.assetCode || '').trim().toLowerCase();
       const reportType = String(data.reportType || '').trim();
       const reporterName = String(data.reporterName || '').trim();
-      const reporterContact = String(data.reporterContact || '').trim();
+      const reporterUnit = incidentText(data.reporterUnit || data.reporterContact,120);
       const description = String(data.description || '').trim();
-      const urgency = reportType === 'Perpindahan Lokasi' ? 'Informasi' : String(data.urgency || 'Segera (Hari Ini)').trim();
+      
       const foundLocation = String(data.location || '').trim();
       const categoryIssue = reportType === 'Perpindahan Lokasi'
         ? 'Perpindahan Lokasi'
@@ -262,8 +262,8 @@ function handleApiAction(action, data, token) {
       if (['Kerusakan', 'Perpindahan Lokasi'].indexOf(reportType) < 0) {
         throw new Error('Jenis laporan tidak valid.');
       }
-      if (!reporterName || !reporterContact) {
-        throw new Error('Nama dan kontak/unit pelapor wajib diisi.');
+      if (!reporterName || !reporterUnit) {
+        throw new Error('Nama dan unit pelapor wajib diisi.');
       }
       if (!description) throw new Error('Deskripsi laporan wajib diisi.');
       if (reportType === 'Kerusakan' && !categoryIssue) {
@@ -291,7 +291,6 @@ function handleApiAction(action, data, token) {
         assetName: asset.assetName,
         location: foundLocation || asset.location,
         categoryIssue: categoryIssue || 'Lainnya',
-        urgency: urgency,
         description: description,
         reporterName: reporterName,
         reporterRole: 'Publik (Non-Petugas)',
@@ -302,7 +301,7 @@ function handleApiAction(action, data, token) {
         resolvedAt: '',
         createdAt: ts,
         reportType: reportType,
-        reporterContact: reporterContact,
+        reporterUnit: reporterUnit,
         source: 'Publik-QR',
         appliedLocation: ''
       };
@@ -312,7 +311,7 @@ function handleApiAction(action, data, token) {
         reporterName + ' (Publik)',
         'Pelaporan Kerusakan',
         'CREATE_PUBLIC_REPORT',
-        'Laporan publik ' + reportId + ' untuk ' + asset.assetCode + ' (' + reportType + ' • ' + (reporterContact || '-') + ')',
+        'Laporan publik ' + reportId + ' untuk ' + asset.assetCode + ' (' + reportType + ')',
         'Sukses'
       );
 
@@ -568,10 +567,9 @@ function handleApiAction(action, data, token) {
 
   // 9B. SUBMIT LAPORAN KENDALA ASET (QR / DETAIL ASET — KHUSUS PETUGAS LOGIN)
   if (action === 'submitAssetReport') {
-    if(data.priority) return submitIncidentV31(data,token);
     const asset = sheetToObjects('Assets').find(a=>String(a.id)===String(data.assetId)||a.assetCode===data.assetCode);
     if (!asset || !String(data.description||'').trim() || !String(data.categoryIssue||'').trim()) throw new Error('Data laporan tidak lengkap.');
-    const rec={id:generateId('RPT'),reportDate:todayIso(),assetId:asset.id,assetCode:asset.assetCode,assetName:asset.assetName,location:data.location||asset.location,categoryIssue:data.categoryIssue,urgency:data.urgency||'Rutin',description:data.description,reporterName:actorName,reporterRole:role,status:'Baru',source:'Internal-Petugas',reportType:data.categoryIssue==='Perpindahan Lokasi'?'Perpindahan Lokasi':'Kerusakan',createdAt:nowIso()};
+    const rec={id:generateId('RPT'),reportDate:todayIso(),assetId:asset.id,assetCode:asset.assetCode,assetName:asset.assetName,location:data.location||asset.location,categoryIssue:data.categoryIssue,description:data.description,reporterName:actorName,reporterRole:role,status:'Baru',source:'Internal-Petugas',reportType:data.categoryIssue==='Perpindahan Lokasi'?'Perpindahan Lokasi':'Kerusakan',createdAt:nowIso()};
     appendObject('AssetReports',rec); appendAudit(actorName,'Pelaporan','CREATE_REPORT',rec.id,'Sukses'); return {ok:true,report:rec};
   }
 
@@ -648,7 +646,7 @@ function handleApiAction(action, data, token) {
       } else {
         if (rep.categoryIssue === 'Butuh Kalibrasi') {
           nextAssetStatus = 'Butuh Kalibrasi';
-        } else if (rep.urgency === 'Darurat (Hentikan Pakai)') {
+        } else if (rep.categoryIssue === 'Rusak Berat') {
           nextAssetStatus = rep.categoryIssue === 'Rusak Berat' ? 'Rusak Berat' : 'Dalam Perbaikan';
         } else {
           nextAssetStatus = 'Dalam Perbaikan';
@@ -674,7 +672,7 @@ function handleApiAction(action, data, token) {
           activityType: isCal ? 'Kalibrasi' : 'Maintenance',
           scheduleDate: today,
           completedDate: '',
-          status: rep.urgency === 'Darurat (Hentikan Pakai)' ? 'In Progress' : 'Terjadwal',
+          status: 'Terjadwal',
           pic: 'Teknisi Medis / Kalibrasi',
           notes: '[' + rep.id + ' • ' + (rep.source || '-') + '] ' + rep.categoryIssue + ': ' + rep.description + ' (Pelapor: ' + rep.reporterName + ')',
           createdAt: ts
@@ -1298,19 +1296,18 @@ function migrateAamsV31(){const l=LockService.getScriptLock();l.waitLock(30000);
 function incidentActivity(id,actor,action,detail){appendObject('ReportActivities',{id:generateId('ACT'),reportId:id,actor:actor,action:action,detail:detail||'',createdAt:nowIso()});}
 function incidentText(v,max){return String(v||'').trim().slice(0,max);}
 function submitIncidentV31(d,token){
- const s=token?verifySession(token):null;if(token&&!s)throw new Error('Sesi berakhir. Login kembali.');if(s&&!permitted(s,'submitAssetReport',d))throw new Error('Akses ditolak.');
+ const s=token?verifySession(token):null;if(token&&!s)return {ok:false,code:'INCIDENT_SESSION_EXPIRED',error:'Sesi berakhir. Konfirmasi identitas untuk melanjutkan tanpa login.'};if(s&&!permitted(s,'submitAssetReport',d))throw new Error('Akses ditolak.');
  const l=LockService.getScriptLock();l.waitLock(30000);const files=[];let saved=false;
  try{
  const a=sheetToObjects('Assets').find(x=>String(x.id)===String(d.assetId)&&x.status!=='Diarsipkan');if(!a)throw new Error('Aset tidak ditemukan.');
- const name=s?s.name:incidentText(d.reporterName,120),unit=s?s.unit:incidentText(d.reporterUnit,120),contact=s?'':incidentText(d.reporterContact,100),desc=incidentText(d.description,2000),category=incidentText(d.categoryIssue,100),priority=String(d.priority||'');
- if(!name||!unit||(!s&&!contact)||!desc||!category||!['P1','P2','P3','P4'].includes(priority))throw new Error('Lengkapi identitas dan laporan.');
+ const name=s?s.name:incidentText(d.reporterName,120),unit=s?s.unit:incidentText(d.reporterUnit,120),desc=incidentText(d.description,2000),category=incidentText(d.categoryIssue,100);
+ if(!name||!unit||(!s&&!incidentText(d.reporterRole,80))||!desc||!category)throw new Error('Lengkapi identitas dan laporan.');
  const condition=String(d.observedCondition||'');if(!['Gangguan fungsi','Tidak berfungsi','Diduga tidak aman','Belum dipastikan'].includes(condition))throw new Error('Pilih kondisi alat.');
  const cache=CacheService.getScriptCache(),key='incident_'+digest(String(s?s.id:a.id)),n=Number(cache.get(key)||0);if(n>=5)throw new Error('Batas laporan sementara tercapai. Hubungi NIC.');cache.put(key,String(n+1),600);
  const media=Array.isArray(d.media)?d.media:[];if(media.length>6)throw new Error('Maksimal 6 lampiran.');let photos=0,videos=0,total=0;
  const id=generateId('RPT'),ts=nowIso();
  for(const m of media){const mime=String(m.mime),video=mime==='video/mp4'||mime==='video/webm';if(!video&&!['image/jpeg','image/png','image/webp'].includes(mime))throw new Error('Format media tidak didukung.');if(video?++videos>1:++photos>5)throw new Error('Maksimal 5 foto dan 1 video.');const b64=String(m.base64||'');if(!b64||b64.length>(video?28000000:7000000))throw new Error('Ukuran media melebihi batas.');const bytes=Utilities.base64Decode(b64);total+=bytes.length;if(bytes.length>(video?20:5)*1024*1024||total>25*1024*1024)throw new Error('Total media maksimal 25 MB.');if(video&&(!Number.isFinite(Number(m.duration))||Number(m.duration)<=0||Number(m.duration)>30))throw new Error('Video maksimal 30 detik.');const folder=PropertiesService.getScriptProperties().getProperty('AAMS_REPORT_FOLDER_ID');if(!folder)throw new Error('Folder media belum dikonfigurasi. Hubungi admin.');const filename=id+'_'+(files.length+1)+'_'+incidentText(m.name,100).replace(/[^a-zA-Z0-9._-]/g,'_');const f=DriveApp.getFolderById(folder).createFile(Utilities.newBlob(bytes,mime,filename));files.push({file:f,rec:{id:generateId('ATT'),reportId:id,fileId:f.getId(),name:filename,mime:mime,size:bytes.length,createdAt:ts}});}
- const urgency=priority==='P1'?'Darurat (Hentikan Pakai)':priority==='P4'?'Rutin':'Segera (Hari Ini)';
- const rec={id:id,reportDate:todayIso(),assetId:a.id,assetCode:a.assetCode,assetName:a.assetName,location:a.location,categoryIssue:category,urgency:urgency,priority:priority,description:desc,reporterName:name,reporterRole:s?s.role:'Publik (Non-Petugas)',reporterId:s?s.id:'',reporterUnit:unit,reporterContact:contact,observedCondition:condition,initialActions:incidentText(d.initialActions,500),status:'Baru',source:s?'Internal-Petugas':'Publik-QR',reportType:'Kerusakan',createdAt:ts};
+ const rec={id:id,reportDate:todayIso(),assetId:a.id,assetCode:a.assetCode,assetName:a.assetName,location:a.location,categoryIssue:category,description:desc,reporterName:name,reporterRole:s?s.role:incidentText(d.reporterRole,80),reporterId:s?s.id:'',reporterUnit:unit,observedCondition:condition,initialActions:incidentText(d.initialActions,500),status:'Baru',source:s?'Internal-Petugas':'Publik-QR',reportType:'Kerusakan',createdAt:ts};
  files.forEach(x=>appendObject('ReportAttachments',x.rec));appendObject('AssetReports',rec);saved=true;incidentActivity(id,name,'SUBMITTED','Laporan baru');appendAudit(name,'Pelaporan','CREATE_REPORT',id,'Sukses');return {ok:true,report:{id:id}};
  }catch(e){if(!saved)files.forEach(x=>{try{x.file.setTrashed(true);deleteRowById('ReportAttachments',x.rec.id);}catch(_) {}});throw e;}finally{l.releaseLock();}
 }

@@ -1009,16 +1009,7 @@
                   <option value="Internal-Petugas">Petugas (Login)</option>
                 </select>
               </div>
-              <div class="form-group">
-                <label for="repFilterUrgency" class="form-label-sm">Urgensi</label>
-                <select id="repFilterUrgency" class="form-control form-control-sm">
-                  <option value="">Semua Urgensi</option>
-                  <option value="Darurat (Hentikan Pakai)">Darurat</option>
-                  <option value="Segera (Hari Ini)">Segera</option>
-                  <option value="Rutin">Rutin</option>
-                  <option value="Informasi">Informasi</option>
-                </select>
-              </div>
+              
             </div>
             <div class="filter-actions-row">
               <span id="repCountLabel" class="caption-text">0 laporan</span>
@@ -1034,7 +1025,7 @@
                     <th>Tanggal</th>
                     <th>Aset</th>
                     <th>Jenis</th>
-                    <th>Urgensi</th>
+                    
                     <th>Deskripsi</th>
                     <th>Pelapor</th>
                     <th>Sumber</th>
@@ -1653,8 +1644,8 @@
             <input type="text" id="pubReporterName" class="form-control" required placeholder="Nama lengkap" />
           </div>
           <div class="form-group">
-            <label for="pubReporterContact" class="form-label">Kontak / Unit Kerja <span class="req">*</span></label>
-            <input type="text" id="pubReporterContact" class="form-control" required placeholder="No. HP/WA atau nama unit" />
+            <label for="pubReporterUnit" class="form-label">Unit Kerja <span class="req">*</span></label>
+            <input type="text" id="pubReporterUnit" class="form-control" required placeholder="Nama unit / ruangan" />
           </div>
         </div>
         <div id="pubReportDamageFields">
@@ -1669,14 +1660,7 @@
                 <option value="Rusak Berat">Rusak Berat</option><option value="Perlu Verifikasi">Perlu Verifikasi</option><option value="Diarsipkan">Diarsipkan</option>
               </select>
             </div>
-            <div class="form-group">
-              <label for="pubReportUrgency" class="form-label">Tingkat Urgensi <span class="req">*</span></label>
-              <select id="pubReportUrgency" class="form-control">
-                <option value="Darurat (Hentikan Pakai)">Darurat (Hentikan Pakai)</option>
-                <option value="Segera (Hari Ini)" selected>Segera (Cek Hari Ini)</option>
-                <option value="Rutin">Rutin / Catatan Ringan</option>
-              </select>
-            </div>
+            
           </div>
         </div>
         <div id="pubReportLocationField" class="form-group hidden">
@@ -1725,14 +1709,7 @@
               <option value="Rusak Berat">Rusak Berat</option><option value="Perlu Verifikasi">Perlu Verifikasi</option><option value="Diarsipkan">Diarsipkan</option>
             </select>
           </div>
-          <div class="form-group">
-            <label for="reportUrgency" class="form-label">Tingkat Urgensi <span class="req">*</span></label>
-            <select id="reportUrgency" class="form-control" required>
-              <option value="Darurat (Hentikan Pakai)">Darurat (Hentikan Pakai)</option>
-              <option value="Segera (Hari Ini)" selected>Segera (Cek Hari Ini)</option>
-              <option value="Rutin">Rutin / Catatan Ringan</option>
-            </select>
-          </div>
+          
         </div>
         <div class="form-group">
           <label for="reportDescription" class="form-label">Deskripsi Kondisi / Gejala <span class="req">*</span></label>
@@ -1769,10 +1746,10 @@
     </div>
   </div>
 
-<div id="incidentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="modal-card incident-modal"><div class="modal-header"><h3 class="modal-title">AAMS RSUA 3.1 · Laporan Kerusakan</h3><button type="button" class="modal-close-btn" data-close-modal="incidentModal">&times;</button></div><form id="incidentForm" class="modal-body"><div id="incAsset" class="incident-asset"></div><div id="incFields"><h3>01 · Identitas pelapor</h3><p id="incIdentity"></p><div id="incGuest"><label>Nama lengkap<input id="incName" class="form-control" maxlength="120"></label><label>Unit / ruangan<input id="incUnit" class="form-control" maxlength="120"></label><label>Kontak<input id="incContact" class="form-control" type="tel" maxlength="100"></label></div><h3>02 · Detail kerusakan</h3><label>Kategori<select id="incCategory" class="form-control" required><option>Gangguan Fungsi</option><option>Kerusakan Fisik</option><option>Alarm / Error</option><option>Aksesoris / Sensor</option><option>Daya / Baterai</option><option>Butuh Kalibrasi</option><option>Kebocoran Gas / Cairan</option><option>Rusak Berat</option><option>Lainnya</option></select></label><label>Kondisi alat<select id="incCondition" class="form-control" required><option>Belum dipastikan</option><option>Gangguan fungsi</option><option>Tidak berfungsi</option><option>Diduga tidak aman</option></select></label><label>Prioritas<select id="incPriority" class="form-control" required><option value="P4">P4 — Rendah</option><option value="P3" selected>P3 — Sedang</option><option value="P2">P2 — Tinggi</option><option value="P1">P1 — Kritis</option></select></label><p class="incident-warning">Kondisi kritis atau tidak aman: hubungi NIC langsung dan ikuti SOP pengamanan alat.</p><label>Kronologi<textarea id="incDescription" class="form-control" required maxlength="2000" rows="4"></textarea></label><h3>03 · Tindakan awal</h3><div id="incActions"><label><input type="checkbox" value="Penggunaan dihentikan"> Penggunaan dihentikan</label><label><input type="checkbox" value="Alat pengganti disiapkan"> Alat pengganti disiapkan</label><label><input type="checkbox" value="Label jangan digunakan"> Label jangan digunakan</label><label><input type="checkbox" value="NIC dihubungi"> NIC dihubungi</label></div><h3>04 · Dokumentasi</h3><div class="incident-upload"><label>Tambah foto<input id="incPhoto" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><label>Tambah video<input id="incVideo" type="file" accept="video/mp4,video/webm"></label></div><p class="caption-text">5 foto (5 MB/foto), 1 video (20 MB, 30 detik), total 25 MB. Jangan rekam identitas pasien.</p><div id="incFiles"></div></div><pre id="incPreview" class="hidden incident-summary"></pre><div class="modal-footer"><button type="button" class="btn btn-outline" data-close-modal="incidentModal">Tutup</button><button type="button" id="incBack" class="btn btn-outline hidden">Kembali</button><button type="button" id="incNext" class="btn btn-primary">Preview laporan</button><button type="submit" id="incSend" class="btn btn-primary hidden">Kirim laporan</button></div></form></div></div><div id="incidentDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="modal-card incident-modal"><div class="modal-header"><h3>Detail laporan</h3><button type="button" class="modal-close-btn" data-close-modal="incidentDetailModal">&times;</button></div><div class="modal-body"><pre id="incDetailText" class="incident-summary"></pre><h3>Dokumentasi</h3><div id="incDetailMedia"></div><h3>Timeline</h3><pre id="incTimeline" class="incident-summary"></pre><button id="incCopy" class="btn btn-outline">Salin laporan</button> <button id="incWa" class="btn btn-primary">Bagikan teks WhatsApp</button></div></div></div>
+<div id="incidentModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="modal-card incident-modal"><div class="modal-header"><h3 class="modal-title">AAMS RSUA 3.1.1 · Laporan Kerusakan</h3><button type="button" class="modal-close-btn" data-close-modal="incidentModal">&times;</button></div><form id="incidentForm" class="modal-body"><div id="incAsset" class="incident-asset"></div><div id="incFields"><h3>01 · Identitas pelapor</h3><p id="incIdentity"></p><div id="incGuest"><label>Nama lengkap<input id="incName" class="form-control" maxlength="120"></label><label>Unit / ruangan<input id="incUnit" class="form-control" maxlength="120"></label><label>Jabatan<input id="incRole" class="form-control" maxlength="80"></label></div><h3>02 · Detail kerusakan</h3><label>Kategori<select id="incCategory" class="form-control" required><option>Gangguan Fungsi</option><option>Kerusakan Fisik</option><option>Alarm / Error</option><option>Aksesoris / Sensor</option><option>Daya / Baterai</option><option>Butuh Kalibrasi</option><option>Kebocoran Gas / Cairan</option><option>Rusak Berat</option><option>Lainnya</option></select></label><label>Kondisi alat<select id="incCondition" class="form-control" required><option>Belum dipastikan</option><option>Gangguan fungsi</option><option>Tidak berfungsi</option><option>Diduga tidak aman</option></select></label><p class="incident-warning">Kondisi kritis atau tidak aman: hubungi NIC langsung dan ikuti SOP pengamanan alat.</p><label>Kronologi<textarea id="incDescription" class="form-control" required maxlength="2000" rows="4"></textarea></label><h3>03 · Tindakan awal</h3><div id="incActions"><label><input type="checkbox" value="Penggunaan dihentikan"> Penggunaan dihentikan</label><label><input type="checkbox" value="Alat pengganti disiapkan"> Alat pengganti disiapkan</label><label><input type="checkbox" value="Label jangan digunakan"> Label jangan digunakan</label><label><input type="checkbox" value="NIC dihubungi"> NIC dihubungi</label></div><h3>04 · Dokumentasi</h3><div class="incident-upload"><label>Tambah foto<input id="incPhoto" type="file" accept="image/jpeg,image/png,image/webp" multiple></label><label>Tambah video<input id="incVideo" type="file" accept="video/mp4,video/webm"></label></div><p class="caption-text">5 foto (5 MB/foto), 1 video (20 MB, 30 detik), total 25 MB. Jangan rekam identitas pasien.</p><div id="incFiles"></div></div><pre id="incPreview" class="hidden incident-summary"></pre><div class="modal-footer"><button type="button" class="btn btn-outline" data-close-modal="incidentModal">Tutup</button><button type="button" id="incBack" class="btn btn-outline hidden">Kembali</button><button type="button" id="incNext" class="btn btn-primary">Preview laporan</button><button type="submit" id="incSend" class="btn btn-primary hidden">Kirim laporan</button></div></form></div></div><div id="incidentDetailModal" class="modal-backdrop hidden" role="dialog" aria-modal="true"><div class="modal-card incident-modal"><div class="modal-header"><h3>Detail laporan</h3><button type="button" class="modal-close-btn" data-close-modal="incidentDetailModal">&times;</button></div><div class="modal-body"><pre id="incDetailText" class="incident-summary"></pre><h3>Dokumentasi</h3><div id="incDetailMedia"></div><h3>Timeline</h3><pre id="incTimeline" class="incident-summary"></pre><button id="incCopy" class="btn btn-outline">Salin laporan</button> <button id="incWa" class="btn btn-primary">Bagikan teks WhatsApp</button></div></div></div>
   <script src="config.js"></script>
-  <script src="app.js"></script>
+  <script src="app.js?v=311"></script>
   <script src="v3.js"></script>
-  <script src="incident.js"></script>
+  <script src="incident.js?v=311"></script>
 </body>
 </html>

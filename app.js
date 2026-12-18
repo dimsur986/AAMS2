@@ -145,7 +145,7 @@ function clearAssetQueryParam() {
 }
 
 /* ============ API ============ */
-function rawCall(action, data) {
+function rawCall(action, data, tokenOverride) {
   const url = window.AAMS_CONFIG && window.AAMS_CONFIG.APPS_SCRIPT_URL;
   if (!url || /GANTI_DENGAN/.test(url)) {
     return Promise.reject(new Error('URL Web App Apps Script belum diisi. Periksa config.js.'));
@@ -153,7 +153,7 @@ function rawCall(action, data) {
   return fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-    body: JSON.stringify({ action: action, data: data || {}, token: State.token || '' })
+    body: JSON.stringify({ action: action, data: data || {}, token: tokenOverride === undefined ? (State.token || '') : tokenOverride })
   })
     .then((res) => {
       if (!res.ok) throw new Error('HTTP ' + res.status + ' dari server Apps Script.');
@@ -247,17 +247,16 @@ async function submitPublicReport(ev) {
     assetId: $('pubReportAssetId').value.trim(),
     reportType: reportType,
     reporterName: $('pubReporterName').value.trim(),
-    reporterContact: $('pubReporterContact').value.trim(),
+    reporterUnit: $('pubReporterUnit').value.trim(),
     description: $('pubReportDescription').value.trim()
   };
   if (reportType === 'Perpindahan Lokasi') {
     payload.location = $('pubReportLocation').value;
   } else {
     payload.categoryIssue = $('pubReportCategory').value;
-    payload.urgency = $('pubReportUrgency').value;
   }
-  if (!payload.reporterName || !payload.reporterContact) {
-    toast('Nama dan kontak/unit Anda wajib diisi.', 'error');
+  if (!payload.reporterName || !payload.reporterUnit) {
+    toast('Nama dan unit Anda wajib diisi.', 'error');
     return;
   }
   if (!payload.description) {
@@ -271,7 +270,7 @@ async function submitPublicReport(ev) {
   const btn = $('submitPublicReportBtn');
   btn.disabled = true;
   try {
-    const r = await rawCall('submitPublicAssetReport', payload);
+    const r = await rawCall('submitPublicAssetReport', payload, '');
     if (!r || r.ok === false) throw new Error((r && r.error) || 'Laporan gagal dikirim.');
     toast('Laporan ' + r.report.id + ' terkirim. Terima kasih, tim kami akan menindaklanjuti.', 'success');
     closeModal('publicReportModal');
@@ -987,7 +986,7 @@ function detailTabHtml(a, tab) {
     const reps = (State.data.reports || []).filter(same);
     const editor = can('verifyAssetReport');
     return miniTable(
-      ['Tanggal', 'Jenis', 'Urgensi', 'Deskripsi', 'Pelapor', 'Sumber', 'Status', 'Aksi'],
+      ['Tanggal', 'Jenis', 'Deskripsi', 'Pelapor', 'Sumber', 'Status', 'Aksi'],
       reps.map((r) => {
         let actionHtml = '<span class="cell-muted">-</span>';
         if (r.status === 'Baru') {
@@ -1003,9 +1002,8 @@ function detailTabHtml(a, tab) {
         return [
           esc(fmtDate(r.reportDate)),
           esc(r.reportType || r.categoryIssue),
-          badgeFor(r.urgency),
           esc(r.description),
-          esc(r.reporterName) + (r.reporterContact ? '<div class="caption-text">' + esc(r.reporterContact) + '</div>' : ''),
+          esc(r.reporterName) + (r.reporterUnit ? '<div class="caption-text">' + esc(r.reporterUnit) + '</div>' : ''),
           r.source === 'Publik-QR' ? '📱 Publik' : '👤 Petugas',
           badgeFor(r.status),
           actionHtml
@@ -1156,14 +1154,13 @@ function renderAssetReportsPage() {
   $('repKpiPublic').textContent = all.filter((r) => r.source === 'Publik-QR').length;
 
   const qSearch = ($('repFilterSearch') ? $('repFilterSearch').value : '').trim().toLowerCase();
-  const type = $('repFilterType').value, source = $('repFilterSource').value, urgency = $('repFilterUrgency').value;
+  const type = $('repFilterType').value, source = $('repFilterSource').value;
   const statusTab = State.repTab || 'all';
   const rows = all.filter((r) =>
     (!qSearch || String(r.assetCode).toLowerCase().includes(qSearch) || String(r.assetName).toLowerCase().includes(qSearch)) &&
     (statusTab === 'all' || r.status === statusTab) &&
     (!type || r.reportType === type) &&
-    (!source || r.source === source) &&
-    (!urgency || r.urgency === urgency))
+    (!source || r.source === source))
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
   $('repCountLabel').textContent = rows.length + ' laporan' + (rows.length !== all.length ? ' (dari ' + all.length + ')' : '');
@@ -1184,14 +1181,13 @@ function renderAssetReportsPage() {
       '<td data-label="Tanggal">' + esc(fmtDate(r.reportDate)) + '</td>' +
       '<td data-label="Aset"><strong>' + esc(r.assetCode) + '</strong><div class="caption-text">' + esc(r.assetName) + '</div></td>' +
       '<td data-label="Jenis">' + esc(r.reportType || r.categoryIssue) + '</td>' +
-      '<td data-label="Urgensi">' + badgeFor(r.priority||r.urgency) + '</td>' +
       '<td data-label="Deskripsi">' + esc(r.description) + '</td>' +
-      '<td data-label="Pelapor">' + esc(r.reporterName) + (r.reporterContact ? '<div class="caption-text">' + esc(r.reporterContact) + '</div>' : '') + '</td>' +
+      '<td data-label="Pelapor">' + esc(r.reporterName) + (r.reporterUnit ? '<div class="caption-text">' + esc(r.reporterUnit) + '</div>' : '') + '</td>' +
       '<td data-label="Sumber">' + (r.source === 'Publik-QR' ? '📱 Publik' : '👤 Petugas') + '</td>' +
       '<td data-label="Status">' + badgeFor(r.status) + '</td>' +
       '<td data-label="Aksi">' + actionsHtml + '</td></tr>';
   }).join('')
-    : '<tr><td colspan="9" class="cell-muted">Belum ada laporan yang sesuai filter.</td></tr>';
+    : '<tr><td colspan="8" class="cell-muted">Belum ada laporan yang sesuai filter.</td></tr>';
 }
 async function verifyAssetReport(id) {
   const ok = await askConfirm(
@@ -1272,7 +1268,6 @@ async function submitAssetReport(ev) {
     assetId: $('reportAssetId').value.trim(),
     location: $('reportLocation').value,
     categoryIssue: $('reportCategory').value,
-    urgency: $('reportUrgency').value,
     description: $('reportDescription').value.trim(),
     autoCreateMaint: $('reportAutoMaint').checked
   };
@@ -1775,10 +1770,10 @@ function bindEvents() {
     renderMaintenance();
   });
   if ($('repFilterSearch')) $('repFilterSearch').addEventListener('input', debounce(renderAssetReportsPage, 180));
-  ['repFilterType', 'repFilterSource', 'repFilterUrgency'].forEach((id) => $(id).addEventListener('change', renderAssetReportsPage));
+  ['repFilterType', 'repFilterSource'].forEach((id) => $(id).addEventListener('change', renderAssetReportsPage));
   $('resetRepFiltersBtn').addEventListener('click', () => {
     if ($('repFilterSearch')) $('repFilterSearch').value = '';
-    ['repFilterType', 'repFilterSource', 'repFilterUrgency'].forEach((id) => { $(id).value = ''; });
+    ['repFilterType', 'repFilterSource'].forEach((id) => { $(id).value = ''; });
     State.repTab = 'all';
     renderAssetReportsPage();
   });

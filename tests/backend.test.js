@@ -20,4 +20,13 @@ test('Laporan baru tidak bisa langsung ditutup',()=>{db.AssetReports.push({id:'r
 test('Stock opname tidak bisa difinalisasi sebelum lengkap',()=>{actor.role='PJR';const a=call('startStock',{location:'OK 1'});const id=db.StockOpnames[0].id;const b=call('closeStock',{id});const c=call('checkStock',{id:db.StockOpnameDetails[0].id,result:'Sesuai'});const d=call('closeStock',{id});return a.ok&&!b.ok&&c.ok&&d.ok;});
 test('Pengajuan perawat dan persetujuan NIC',()=>{actor.role='PERAWAT';const a=call('requestTransaction',{kind:'saveLoan',assetCode:'A',toLocation:'OK 2'});const id=db.ApprovalLogs[0].id;actor.role='NIC';const b=call('approveTransaction',{id});const c=call('approveTransaction',{id});return a.ok&&b.ok&&!c.ok&&db.Loans.length===1;});
 test('Aset dengan laporan terbuka tidak siap',()=>{db.AssetReports.push({assetId:'a',status:'Baru'});return !readiness(db.Assets[0]);});
+globalThis.CacheService={getScriptCache:()=>({get:()=>null,put(){}})};
+digest=x=>x;
+function payload(){return {assetId:'a',reporterName:'Guest',reporterUnit:'OK',reporterRole:'Perawat',categoryIssue:'Gangguan Fungsi',observedCondition:'Tidak berfungsi',description:'Test'};}
+test('Guest tanpa kontak atau prioritas',()=>{const r=handleApiAction('submitIncidentV31',payload(),'');const row=db.AssetReports[0];return r.ok&&row.source==='Publik-QR'&&!row.priority&&!row.urgency&&!row.reporterContact;});
+test('Login memakai identitas server',()=>{actor.unit='OK';const r=call('submitIncidentV31',payload());return r.ok&&db.AssetReports[0].reporterName==='NIC'&&db.AssetReports[0].reporterId==='n';});
+test('Sesi kedaluwarsa tidak menyimpan sebelum konfirmasi guest',()=>{actor=null;const r=call('submitIncidentV31',payload());return r.code==='INCIDENT_SESSION_EXPIRED'&&db.AssetReports.length===0&&handleApiAction('submitIncidentV31',payload(),'').ok;});
+test('Guest tidak dapat mengambil media privat',()=>{actor=null;return !handleApiAction('incidentMediaV31',{reportId:'r'},'').ok;});
+test('Guest wajib identitas',()=>{const d=payload();d.reporterRole='';try{handleApiAction('submitIncidentV31',d,'');return false;}catch(e){return db.AssetReports.length===0;}});
+test('Media format tidak valid ditolak',()=>{const d=payload();d.media=[{mime:'text/html',base64:'AAAA'}];try{handleApiAction('submitIncidentV31',d,'');return false;}catch(e){return db.AssetReports.length===0;}});
 `,ctx);

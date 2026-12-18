@@ -1,4 +1,4 @@
-# AAMS RSUA 3.1 — staging build
+# AAMS RSUA 3.1.1 — staging build
 
 1. Backup spreadsheet and Apps Script project. Test on a copy first. Keep original production deployment intact.
 2. Replace Code.gs with this package's Code.gs (apps-script/Code.gs is an identical alternative, do not paste both). Keep existing script properties and spreadsheet binding; for a staging copy set AAMS_SPREADSHEET_ID to the copy ID. Run migrateAamsV31 from editor, authorize. This adds ReportAttachments and ReportActivities plus columns at the end of AssetReports. No password reset required. Minimum password is 8 characters; use a long unique admin password.
@@ -8,7 +8,7 @@
 
 ## Scope and limitations
 - WhatsApp manual text sharing and individual media downloads only; no Business API. No automated sending, native share, scheduled alerts or new analytics module. Existing reports KPIs remain.
-- New reports use P1–P4 with legacy urgency mapping for compatibility. Internal attention list derives from new reports; no push notification. Timeline records submit, verify, reject and close, not all maintenance events. Existing legacy reports have no historical timeline backfill.
+- New reports omit priority, urgency and contact. Historical columns are retained. Expired incident sessions return a dedicated response; the form preserves media and requires explicit guest resubmission. Dashboard refresh cannot invalidate a successful report. Internal attention list derives from new reports; no push notification. Timeline records submit, verify, reject and close, not all maintenance events. Existing legacy reports have no historical timeline backfill.
 - Guest upload uses per-asset cache rate limit; cache is best effort, not a full abuse prevention solution. Add stronger abuse protection before public production rollout. File MIME and client-reported duration are not independently verified by a media parser. Media size limits are enforced server-side. No transcoding or malware scanning. Total raw upload 25 MB, video 20 MB, photo 5 MB each. GAS quotas and large base64 requests require real deployment tests.
 - Private download is authenticated; NIC/PJR access remains installation-wide as in V3.0 (not strict room scope). Guest identity unverified. Existing session token is tab-scoped; a new browser/tab may require login again. No direct production testing was performed. Do not use for patient data. For urgent equipment issues contact NIC immediately according to SOP.
 - Google Sheets and Drive writes are not transactional; backup and reconcile if partial failures occur. Existing deployment config is retained as supplied; verify it before publishing.
