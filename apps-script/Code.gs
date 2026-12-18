@@ -58,11 +58,13 @@ const HEADERS = {
   Documents: ['id','assetId','type','name','fileId','uploadedBy','uploadedAt','status','verifiedBy','verifiedAt'],
   Notifications: ['id','userId','key','readAt'],
   ApprovalLogs: ['id','timestamp','actorId','actor','action','target','detail'],
+  ReportAttachments: ['id','reportId','fileId','name','mime','size','createdAt'],
+  ReportActivities: ['id','reportId','actor','action','detail','createdAt'],
   AssetReports: [
     'id', 'reportDate', 'assetId', 'assetCode', 'assetName', 'location',
     'categoryIssue', 'urgency', 'description', 'reporterName', 'reporterRole',
     'appliedAssetStatus', 'maintenanceId', 'status', 'resolvedBy', 'resolvedAt', 'createdAt',
-    'reportType', 'reporterContact', 'source', 'appliedLocation'
+    'reportType', 'reporterContact', 'source', 'appliedLocation', 'reporterId','reporterUnit','priority','observedCondition','initialActions' 
   ]
 };
 
@@ -70,7 +72,7 @@ const HEADERS = {
 function doGet(e) {
   return jsonOut({
     ok: true,
-    service: 'AAMS RSUA 3.0 API',
+    service: 'AAMS RSUA 3.1 API',
     status: 'Online',
     timestamp: nowIso()
   });
@@ -223,6 +225,7 @@ function handleApiAction(action, data, token) {
         assetCode: found.assetCode,
         assetName: found.assetName,
         brandModel: found.brandModel,
+        location: found.location,
         category: found.category,
         condition: found.condition,
         status: readiness(found) ? found.status : (found.status==="Berfungsi"?"Perlu Verifikasi":found.status),
@@ -239,7 +242,8 @@ function handleApiAction(action, data, token) {
   // Catatan keamanan: laporan publik TIDAK PERNAH langsung mengubah status/lokasi aset.
   // Laporan hanya tersimpan berstatus "Baru" dan menunggu verifikasi petugas (Admin/Teknisi)
   // melalui menu Pelaporan Kerusakan sebelum berdampak ke data master Assets.
-  if (action === 'submitPublicAssetReport') {
+  if (action === 'submitPublicAssetReport' || action === 'submitIncidentV31') {
+    if(action==='submitIncidentV31') return submitIncidentV31(data,token);
     const lock = LockService.getScriptLock();
     lock.waitLock(15000);
     try {
@@ -326,6 +330,7 @@ function handleApiAction(action, data, token) {
   if (!session) {
     return { ok: false, unauthorized: true, error: 'Sesi berakhir atau belum login. Silakan masuk kembali.' };
   }
+  if(action==='incidentMediaV31') return incidentMediaV31(data,session);
   const actorName = session.name || 'Pengguna';
   const role = String(session.role || '');
   const isAdmin = role === 'SUPER_ADMIN';
@@ -363,7 +368,7 @@ function handleApiAction(action, data, token) {
         approvalLogs: sheetToObjects("ApprovalLogs").filter(x=>isAdmin||role==="PJR"||role==="NIC"||x.actorId===session.id||["APPROVED","REJECTED"].includes(x.action)).slice(-500).reverse(),
         rolePermissions: isAdmin ? sheetToObjects("RolePermissions") : [],
         settings: getSettingsMap(),
-        reports: sheetToObjects(SHEETS.REPORTS).map(r=>role==="PERAWAT"?Object.assign({},r,{reporterContact:""}):r)
+        reports: sheetToObjects(SHEETS.REPORTS).map(r=>role==="PERAWAT"&&r.reporterId!==session.id?{id:r.id,assetId:r.assetId,assetCode:r.assetCode,status:r.status}:r)
       }
     };
   }
@@ -563,6 +568,7 @@ function handleApiAction(action, data, token) {
 
   // 9B. SUBMIT LAPORAN KENDALA ASET (QR / DETAIL ASET — KHUSUS PETUGAS LOGIN)
   if (action === 'submitAssetReport') {
+    if(data.priority) return submitIncidentV31(data,token);
     const asset = sheetToObjects('Assets').find(a=>String(a.id)===String(data.assetId)||a.assetCode===data.assetCode);
     if (!asset || !String(data.description||'').trim() || !String(data.categoryIssue||'').trim()) throw new Error('Data laporan tidak lengkap.');
     const rec={id:generateId('RPT'),reportDate:todayIso(),assetId:asset.id,assetCode:asset.assetCode,assetName:asset.assetName,location:data.location||asset.location,categoryIssue:data.categoryIssue,urgency:data.urgency||'Rutin',description:data.description,reporterName:actorName,reporterRole:role,status:'Baru',source:'Internal-Petugas',reportType:data.categoryIssue==='Perpindahan Lokasi'?'Perpindahan Lokasi':'Kerusakan',createdAt:nowIso()};
@@ -579,10 +585,12 @@ function handleApiAction(action, data, token) {
       const rep = reports.find((r) => String(r.id) === id);
       if (!rep) throw new Error('Data laporan tidak ditemukan.');
 
+      if(role!=='SUPER_ADMIN'&&role!=='PJR'&&!(role==='NIC'&&activeDelegations(session).some(d=>d.location===rep.location)))throw new Error('Penutupan khusus PJR atau delegasi aktif.');
       if (rep.status !== 'Diproses') throw new Error('Laporan harus diverifikasi dan diproses sebelum ditutup.');
       if (rep.maintenanceId && !sheetToObjects(SHEETS.MAINTENANCE).some(m=>m.id===rep.maintenanceId && m.status==='Selesai')) throw new Error('Tindak lanjut terkait belum selesai.');
       const ts = nowIso();
       updateRowById(SHEETS.REPORTS,id,Object.assign({},rep,{status:'Selesai',resolvedBy:actorName,resolvedAt:ts}));
+      incidentActivity(id,actorName,'CLOSED','Laporan ditutup');
       appendAudit(actorName, 'Pelaporan QR', 'RESOLVE_REPORT', 'Menyelesaikan laporan ' + id + ' (' + rep.assetCode + ')', 'Sukses');
       return { ok: true };
     } finally {
@@ -685,6 +693,7 @@ function handleApiAction(action, data, token) {
         resolvedAt: isDone ? ts : rep.resolvedAt
       }));
 
+      incidentActivity(id,actorName,'VERIFIED','Laporan diverifikasi');
       appendAudit(actorName, 'Pelaporan Kerusakan', 'VERIFY_REPORT', 'Memverifikasi & menerapkan laporan ' + id + ' (' + asset.assetCode + ' • ' + rep.reportType + ')', 'Sukses');
       return { ok: true };
     } finally {
@@ -712,6 +721,7 @@ function handleApiAction(action, data, token) {
         description: rep.description + (reason ? ' [Ditolak: ' + reason + ']' : '')
       }));
 
+      incidentActivity(id,actorName,'REJECTED',reason);
       appendAudit(actorName, 'Pelaporan Kerusakan', 'REJECT_REPORT', 'Menolak/mengarsipkan laporan ' + id + ' (' + rep.assetCode + ')' + (reason ? ' — ' + reason : ''), 'Sukses');
       return { ok: true };
     } finally {
@@ -1168,7 +1178,7 @@ const V3_ADMIN_ONLY=['importAssetsBatch','saveUser','updateUser','saveSettings',
 const V3_DELEGABLE=['saveAsset','saveMutation','closeStock','verifyDocument'];
 function canonicalRole(r){return ({'Perawat Anestesi':'PERAWAT','Admin Instalasi Anestesi':'PJR','Teknisi Medis / Kalibrasi':'LEGACY_DISABLED'})[r]||String(r||'');}
 function safeCell(x){if(x===null||x===undefined)return '';return typeof x==='string'&&/^[=+@-]/.test(x)?"'"+x:x;}
-function validatePassword(p){if(p.length<14||p.length>128)throw new Error('Password 14–128 karakter wajib diisi.');}
+function validatePassword(p){if(p.length<8||p.length>128)throw new Error('Password 8–128 karakter wajib diisi.');}
 function digest(s){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8).map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');}
 function newPasswordHash(p){const salt=Utilities.getUuid();return 'v3$'+salt+'$'+slowDigest(p,salt);}
 function slowDigest(p,salt){let h=salt+p;for(let i=0;i<4000;i++)h=digest(h+salt+p);return h;}
@@ -1282,3 +1292,26 @@ function initializeAamsV3(){
 }
 
 function validNextDate(value,after){const x=formatCellDate(value);if(!/^\d{4}-\d{2}-\d{2}$/.test(x)||isNaN(Date.parse(x))||x<=String(after||''))return '';return x;}
+
+/* V3.1: private media, additive migration, hybrid reporting. */
+function migrateAamsV31(){const l=LockService.getScriptLock();l.waitLock(30000);try{ensureDatabase();}finally{l.releaseLock();}}
+function incidentActivity(id,actor,action,detail){appendObject('ReportActivities',{id:generateId('ACT'),reportId:id,actor:actor,action:action,detail:detail||'',createdAt:nowIso()});}
+function incidentText(v,max){return String(v||'').trim().slice(0,max);}
+function submitIncidentV31(d,token){
+ const s=token?verifySession(token):null;if(token&&!s)throw new Error('Sesi berakhir. Login kembali.');if(s&&!permitted(s,'submitAssetReport',d))throw new Error('Akses ditolak.');
+ const l=LockService.getScriptLock();l.waitLock(30000);const files=[];let saved=false;
+ try{
+ const a=sheetToObjects('Assets').find(x=>String(x.id)===String(d.assetId)&&x.status!=='Diarsipkan');if(!a)throw new Error('Aset tidak ditemukan.');
+ const name=s?s.name:incidentText(d.reporterName,120),unit=s?s.unit:incidentText(d.reporterUnit,120),contact=s?'':incidentText(d.reporterContact,100),desc=incidentText(d.description,2000),category=incidentText(d.categoryIssue,100),priority=String(d.priority||'');
+ if(!name||!unit||(!s&&!contact)||!desc||!category||!['P1','P2','P3','P4'].includes(priority))throw new Error('Lengkapi identitas dan laporan.');
+ const condition=String(d.observedCondition||'');if(!['Gangguan fungsi','Tidak berfungsi','Diduga tidak aman','Belum dipastikan'].includes(condition))throw new Error('Pilih kondisi alat.');
+ const cache=CacheService.getScriptCache(),key='incident_'+digest(String(s?s.id:a.id)),n=Number(cache.get(key)||0);if(n>=5)throw new Error('Batas laporan sementara tercapai. Hubungi NIC.');cache.put(key,String(n+1),600);
+ const media=Array.isArray(d.media)?d.media:[];if(media.length>6)throw new Error('Maksimal 6 lampiran.');let photos=0,videos=0,total=0;
+ const id=generateId('RPT'),ts=nowIso();
+ for(const m of media){const mime=String(m.mime),video=mime==='video/mp4'||mime==='video/webm';if(!video&&!['image/jpeg','image/png','image/webp'].includes(mime))throw new Error('Format media tidak didukung.');if(video?++videos>1:++photos>5)throw new Error('Maksimal 5 foto dan 1 video.');const b64=String(m.base64||'');if(!b64||b64.length>(video?28000000:7000000))throw new Error('Ukuran media melebihi batas.');const bytes=Utilities.base64Decode(b64);total+=bytes.length;if(bytes.length>(video?20:5)*1024*1024||total>25*1024*1024)throw new Error('Total media maksimal 25 MB.');if(video&&(!Number.isFinite(Number(m.duration))||Number(m.duration)<=0||Number(m.duration)>30))throw new Error('Video maksimal 30 detik.');const folder=PropertiesService.getScriptProperties().getProperty('AAMS_REPORT_FOLDER_ID');if(!folder)throw new Error('Folder media belum dikonfigurasi. Hubungi admin.');const filename=id+'_'+(files.length+1)+'_'+incidentText(m.name,100).replace(/[^a-zA-Z0-9._-]/g,'_');const f=DriveApp.getFolderById(folder).createFile(Utilities.newBlob(bytes,mime,filename));files.push({file:f,rec:{id:generateId('ATT'),reportId:id,fileId:f.getId(),name:filename,mime:mime,size:bytes.length,createdAt:ts}});}
+ const urgency=priority==='P1'?'Darurat (Hentikan Pakai)':priority==='P4'?'Rutin':'Segera (Hari Ini)';
+ const rec={id:id,reportDate:todayIso(),assetId:a.id,assetCode:a.assetCode,assetName:a.assetName,location:a.location,categoryIssue:category,urgency:urgency,priority:priority,description:desc,reporterName:name,reporterRole:s?s.role:'Publik (Non-Petugas)',reporterId:s?s.id:'',reporterUnit:unit,reporterContact:contact,observedCondition:condition,initialActions:incidentText(d.initialActions,500),status:'Baru',source:s?'Internal-Petugas':'Publik-QR',reportType:'Kerusakan',createdAt:ts};
+ files.forEach(x=>appendObject('ReportAttachments',x.rec));appendObject('AssetReports',rec);saved=true;incidentActivity(id,name,'SUBMITTED','Laporan baru');appendAudit(name,'Pelaporan','CREATE_REPORT',id,'Sukses');return {ok:true,report:{id:id}};
+ }catch(e){if(!saved)files.forEach(x=>{try{x.file.setTrashed(true);deleteRowById('ReportAttachments',x.rec.id);}catch(_) {}});throw e;}finally{l.releaseLock();}
+}
+function incidentMediaV31(d,s){const r=sheetToObjects('AssetReports').find(x=>x.id===d.reportId);if(!r||(!['SUPER_ADMIN','NIC','PJR'].includes(s.role)&&r.reporterId!==s.id))throw new Error('Akses laporan ditolak.');const list=sheetToObjects('ReportAttachments').filter(x=>x.reportId===r.id);if(!d.attachmentId)return {ok:true,attachments:list.map(x=>({id:x.id,name:x.name,mime:x.mime,size:x.size})),activities:sheetToObjects('ReportActivities').filter(x=>x.reportId===r.id)};const m=list.find(x=>x.id===d.attachmentId);if(!m)throw new Error('Media tidak ditemukan.');const b=DriveApp.getFileById(m.fileId).getBlob();return {ok:true,name:m.name,mime:m.mime,base64:Utilities.base64Encode(b.getBytes())};}

@@ -394,6 +394,7 @@ async function doLogin(ev) {
       const found = findAsset(targetAsset);
       if (found) {
         openDetail(found.id);
+        openAssetReportModal(found);
         toast('Login berhasil. Menampilkan detail lengkap aset.', 'success');
         return;
       }
@@ -1148,7 +1149,7 @@ function renderAssetReportsPage() {
     b.classList.toggle('active', b.getAttribute('data-rep-tab') === (State.repTab || 'all'));
   });
 
-  const all = State.data.reports || [];
+  const all = (State.data.reports || []).filter(r=>State.user.role!=='PERAWAT'||r.reporterId===State.user.id);
   $('repKpiNew').textContent = all.filter((r) => r.status === 'Baru').length;
   $('repKpiProcessing').textContent = all.filter((r) => r.status === 'Diproses').length;
   $('repKpiDone').textContent = all.filter((r) => r.status === 'Selesai').length;
@@ -1179,11 +1180,11 @@ function renderAssetReportsPage() {
     } else if (r.status === 'Diproses') {
       actionsHtml = '<button type="button" class="btn btn-outline btn-xs" data-resolve-report="' + esc(r.id) + '">Selesaikan</button>';
     }
-    return '<tr>' +
+    return '<tr data-report-id="' + esc(r.id) + '">' +
       '<td data-label="Tanggal">' + esc(fmtDate(r.reportDate)) + '</td>' +
       '<td data-label="Aset"><strong>' + esc(r.assetCode) + '</strong><div class="caption-text">' + esc(r.assetName) + '</div></td>' +
       '<td data-label="Jenis">' + esc(r.reportType || r.categoryIssue) + '</td>' +
-      '<td data-label="Urgensi">' + badgeFor(r.urgency) + '</td>' +
+      '<td data-label="Urgensi">' + badgeFor(r.priority||r.urgency) + '</td>' +
       '<td data-label="Deskripsi">' + esc(r.description) + '</td>' +
       '<td data-label="Pelapor">' + esc(r.reporterName) + (r.reporterContact ? '<div class="caption-text">' + esc(r.reporterContact) + '</div>' : '') + '</td>' +
       '<td data-label="Sumber">' + (r.source === 'Publik-QR' ? '📱 Publik' : '👤 Petugas') + '</td>' +
@@ -1901,7 +1902,7 @@ async function boot() {
       if (scannedAsset) {
         clearAssetQueryParam();
         const found = findAsset(scannedAsset);
-        if (found) { openDetail(found.id); return; }
+        if (found) { openDetail(found.id); openAssetReportModal(found); return; }
       }
       setRoute('dashboard');
       return;
