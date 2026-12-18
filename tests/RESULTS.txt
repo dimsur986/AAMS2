@@ -1,0 +1,9 @@
+PASS Perawat tidak dapat edit master aset
+PASS Admin-only permission tidak dapat digunakan NIC
+PASS Delegasi terbatas lokasi dan kedaluwarsa
+PASS Peminjaman ganda ditolak dan pengembalian perlu verifikasi
+PASS Aset rusak tidak boleh dipinjam
+PASS Laporan baru tidak bisa langsung ditutup
+PASS Stock opname tidak bisa difinalisasi sebelum lengkap
+PASS Pengajuan perawat dan persetujuan NIC
+PASS Aset dengan laporan terbuka tidak siap

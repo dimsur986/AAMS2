@@ -1,5 +1,5 @@
 /* =========================================================================
-   AAMS RSUA 2.0 — Frontend Application Logic (GitHub Pages)
+   AAMS RSUA 3.0 — Frontend Application Logic (GitHub Pages)
    Backend: fetch() POST ke Web App Google Apps Script -> Code.gs doPost
    ========================================================================= */
 'use strict';
@@ -16,7 +16,7 @@ const store = {
 };
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
 const DEFAULT_CATEGORIES = ['Medis Anestesi', 'Monitoring Pasien', 'Airway & Ventilasi', 'Infus & Syringe Pump', 'Penunjang Ruangan'];
-const STATUS_LIST = ['Berfungsi', 'Dalam Perbaikan', 'Butuh Kalibrasi', 'Dipinjam', 'Rusak Berat'];
+const STATUS_LIST = ['Berfungsi', 'Dalam Perbaikan', 'Butuh Kalibrasi', 'Dipinjam', 'Rusak Berat', 'Perlu Verifikasi', 'Diarsipkan'];
 
 function parseDate(s) {
   if (!s) return null;
@@ -164,6 +164,7 @@ function rawCall(action, data) {
     });
 }
 async function api(action, data) {
+  if (['saveLoan','saveMutation'].includes(action) && !can(action)) { data=Object.assign({},data,{kind:action}); action='requestTransaction'; }
   const r = await rawCall(action, data);
   if (r && r.unauthorized) {
     forceLogout(r.error);
@@ -329,10 +330,10 @@ function getAttention() {
 
 /* ============ Auth & RBAC ============ */
 function isAdmin() {
-  return State.user && State.user.role === 'Admin Instalasi Anestesi';
+  return State.user && State.user.role === 'SUPER_ADMIN';
 }
 function canEditMasterAsset() {
-  return State.user && (State.user.role === 'Admin Instalasi Anestesi' || State.user.role === 'Teknisi Medis / Kalibrasi');
+  return can('saveAsset');
 }
 function applyRbacUI() {
   const admin = isAdmin();
@@ -360,6 +361,7 @@ function showApp() {
   $('appShell').classList.remove('hidden');
 }
 function forceLogout(msg) {
+  State.data={assets:[],maintenance:[],mutations:[],loans:[],migrations:[],auditLogs:[],users:[],settings:{},reports:[]};
   State.token = null; State.user = null;
   store.del('aams_token');
   showLogin(msg || '');
@@ -380,10 +382,10 @@ async function doLogin(ev) {
     const r = await rawCall('login', { username, password });
     if (!r || !r.ok) throw new Error((r && r.error) || 'Login gagal.');
     State.token = r.token; State.user = r.user;
-    if ($('loginRemember').checked) store.set('aams_token', r.token); else store.set('aams_token', r.token, true);
+    store.set('aams_token', r.token, true);
     $('loginPassword').value = '';
-    showApp();
     await refreshData();
+    showApp();
     const targetAsset = State.pendingAssetRedirect || State.publicAssetId;
     if (targetAsset) {
       State.pendingAssetRedirect = null;
@@ -618,9 +620,9 @@ function drawChart(canvasId, type, counts, horizontal) {
   });
 }
 function renderDashboard() {
-  const list = dashAssets();
+  const list = dashAssets().filter(a=>a.status!=='Diarsipkan');
   const codes = new Set(list.map((a) => a.assetCode));
-  const readyCount = list.filter((a) => a.status === 'Berfungsi').length;
+  const readyCount = list.filter(isReady).length;
   const repairCount = list.filter((a) => a.status === 'Dalam Perbaikan').length;
   const brokenCount = list.filter((a) => a.status === 'Rusak Berat' || a.condition === 'Rusak').length;
   const calDueCount = list.filter(needsCal).length;
@@ -716,7 +718,7 @@ function renderAssetsPage() {
   const start = (State.page - 1) * State.pageSize;
   const rows = list.slice(start, start + State.pageSize);
   const editor = canEditMasterAsset();
-  const admin = isAdmin();
+  const admin = can('deleteAsset');
 
   $$('#assetsTable th.sortable').forEach((th) => {
     const base = th.textContent.replace(/[↕↑↓]/g, '').trim();
@@ -785,14 +787,14 @@ async function reload(opts) {
   }
 }
 async function deleteAsset(id) {
-  if (!isAdmin()) { toast('Hanya Admin yang dapat menghapus aset.', 'error'); return; }
+  if (!can('deleteAsset')) { toast('Akses arsip ditolak.', 'error'); return; }
   const a = findAsset(id);
   if (!a) return;
-  const ok = await askConfirm('Hapus aset', 'Hapus aset ' + a.assetCode + ' (' + a.assetName + ') secara permanen? Tindakan ini tidak dapat dibatalkan.', 'Ya, hapus');
+  const ok = await askConfirm('Arsipkan aset', 'Arsipkan aset ' + a.assetCode + ' (' + a.assetName + ')? Riwayat tetap disimpan.', 'Ya, arsipkan');
   if (!ok) return;
   try {
     await api('deleteAsset', { id: a.id, assetCode: a.assetCode });
-    toast('Aset ' + a.assetCode + ' dihapus.', 'success');
+    toast('Aset ' + a.assetCode + ' diarsipkan.', 'success');
     await reload({ silent: true });
     if (State.route === 'asset-detail') setRoute(State.prevRoute);
   } catch (e) { toast(e.message, 'error'); }
@@ -834,7 +836,7 @@ function openAssetForm(asset) {
     if (el.tagName === 'SELECT' && !v) el.selectedIndex = 0; else el.value = v;
   });
   if (!editing) {
-    $('formStatus').value = 'Berfungsi'; $('formCondition').value = 'Baik'; $('formCalibrationStatus').value = 'Terjadwal';
+    $('formStatus').value = 'Perlu Verifikasi'; $('formCondition').value = 'Baik'; $('formCalibrationStatus').value = 'Terjadwal';
     if (State.filters.location) $('formLocation').value = State.filters.location;
   }
   showPhotoPreview(editing ? asset.photoUrl : '');
@@ -982,7 +984,7 @@ function detailTabHtml(a, tab) {
   }
   if (tab === 'reports') {
     const reps = (State.data.reports || []).filter(same);
-    const editor = canEditMasterAsset();
+    const editor = can('verifyAssetReport');
     return miniTable(
       ['Tanggal', 'Jenis', 'Urgensi', 'Deskripsi', 'Pelapor', 'Sumber', 'Status', 'Aksi'],
       reps.map((r) => {
@@ -1164,7 +1166,7 @@ function renderAssetReportsPage() {
     .sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
 
   $('repCountLabel').textContent = rows.length + ' laporan' + (rows.length !== all.length ? ' (dari ' + all.length + ')' : '');
-  const editor = canEditMasterAsset();
+  const editor = can('verifyAssetReport');
   $('repTableBody').innerHTML = rows.length ? rows.map((r) => {
     let actionsHtml = '<span class="cell-muted">-</span>';
     if (r.status === 'Baru') {
@@ -1231,7 +1233,7 @@ async function submitMaint(ev) {
     assetCode: asset.assetCode, activityType: $('maintActivityType').value, scheduleDate: sched, status: status,
     pic: $('maintPic').value.trim(), notes: $('maintNotes').value.trim()
   };
-  if (status === 'Selesai') payload.completedDate = sched;
+  if (status === 'Selesai') {payload.completedDate = sched;if (!payload.notes) {toast('Dokumentasikan hasil teknis pada catatan.','error');return;}if(payload.activityType==='Kalibrasi')payload.nextCalibration=prompt('Tanggal kalibrasi berikutnya sesuai sertifikat (YYYY-MM-DD)')||'';}
   const btn = $('maintForm').querySelector('[type=submit]');
   btn.disabled = true;
   try {
@@ -1243,7 +1245,9 @@ async function submitMaint(ev) {
 }
 async function changeMaintStatus(id, status) {
   try {
-    await api('updateMaintenanceStatus', { id: id, status: status });
+    const payload={id:id,status:status};
+    if(status==='Selesai'){payload.evidence=prompt('Catat hasil teknis / nomor bukti pekerjaan');if(!payload.evidence)return;const m=State.data.maintenance.find(x=>x.id===id);if(m&&m.activityType==='Kalibrasi'){payload.nextCalibration=prompt('Tanggal kalibrasi berikutnya sesuai sertifikat (YYYY-MM-DD), jika tersedia')||'';}}
+    await api('updateMaintenanceStatus', payload);
     toast('Status diperbarui menjadi ' + status + '.', 'success');
     await reload({ silent: true });
   } catch (e) { toast(e.message, 'error'); await refreshData(true).catch(() => {}); }
@@ -1293,7 +1297,7 @@ async function submitAssetReport(ev) {
 async function resolveAssetReport(id) {
   const ok = await askConfirm(
     'Selesaikan Laporan Kendala',
-    'Tandai laporan ini sebagai selesai? Status aset dalam perbaikan/kalibrasi akan dikembalikan menjadi Berfungsi.',
+    'Tutup laporan setelah tindak lanjut selesai? Status kesiapan alat tidak otomatis berubah.',
     'Ya, selesaikan'
   );
   if (!ok) return;
@@ -1353,8 +1357,9 @@ async function submitOps(ev) {
   const btn = $('opsTransForm').querySelector('[type=submit]');
   btn.disabled = true;
   try {
-    await api(mode === 'loan' ? 'saveLoan' : 'saveMutation', payload);
-    toast(mode === 'loan' ? 'Peminjaman tercatat.' : 'Mutasi tercatat.', 'success');
+    const action=mode==='loan'?'saveLoan':'saveMutation';
+    const direct=can(action);await api(action,payload);
+    toast(direct?'Transaksi tercatat.':'Pengajuan menunggu persetujuan.', 'success');
     closeModal('opsTransModal');
     await reload({ silent: true });
     if (State.route !== 'mutations' && State.route !== 'loans' && State.route !== 'asset-detail') setRoute(mode === 'loan' ? 'loans' : 'mutations');
@@ -1576,7 +1581,8 @@ function openEditUserModal(userId) {
   $('editUserId').value = u.id;
   $('editUserUsername').value = u.username;
   $('editUserName').value = u.name;
-  $('editUserRole').value = u.role;
+  $('editUserRole').value = ({'Admin Instalasi Anestesi':'PJR','Perawat Anestesi':'PERAWAT','Teknisi Medis / Kalibrasi':'PERAWAT'})[u.role]||u.role;
+  $('editUserRole').disabled=u.role==='SUPER_ADMIN';
   $('editUserActive').value = u.active || 'Aktif';
   $('editUserPassword').value = '';
   openModal('editUserModal');
@@ -1884,7 +1890,7 @@ async function boot() {
   bindEvents();
   if (store.get('aams_sb_collapsed') === '1') $('appShell').classList.add('collapsed');
   const scannedAsset = getInitialScannedAssetParam();
-  const token = store.get('aams_token') || store.get('aams_token', true);
+  const token = store.get('aams_token', true);
 
   if (token) {
     State.token = token;
@@ -1911,4 +1917,4 @@ async function boot() {
     showLogin('');
   }
 }
-if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', boot); else boot();
+

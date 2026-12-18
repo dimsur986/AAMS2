@@ -1,5 +1,5 @@
 /**
- * AAMS RSUA 2.0 — Backend Google Apps Script (Backward-Compatible + Additive Enhancements)
+ * AAMS RSUA 3.0 — Backend Google Apps Script (Backward-Compatible + Additive Enhancements)
  * Database: Google Sheets (terikat pada spreadsheet aktif)
  * Mendukung: Public QR Lookup (tanpa login), Login & Sesi Token, RBAC, CRUD Aset,
  * Kalibrasi & Maintenance, Mutasi, Peminjaman, Migrasi Batch, Audit Trail,
@@ -50,6 +50,14 @@ const HEADERS = {
   Settings: [
     'key', 'value'
   ],
+  Roles: ['id','name'],
+  RolePermissions: ['id','role','action','allowed'],
+  RoleDelegations: ['id','delegateId','delegatorId','location','startAt','endAt','status','reason','createdAt'],
+  StockOpnames: ['id','location','status','startedBy','startedAt','closedBy','closedAt'],
+  StockOpnameDetails: ['id','sessionId','assetId','assetCode','expectedLocation','result','actualLocation','notes','checkedBy','checkedAt'],
+  Documents: ['id','assetId','type','name','fileId','uploadedBy','uploadedAt','status','verifiedBy','verifiedAt'],
+  Notifications: ['id','userId','key','readAt'],
+  ApprovalLogs: ['id','timestamp','actorId','actor','action','target','detail'],
   AssetReports: [
     'id', 'reportDate', 'assetId', 'assetCode', 'assetName', 'location',
     'categoryIssue', 'urgency', 'description', 'reporterName', 'reporterRole',
@@ -62,7 +70,7 @@ const HEADERS = {
 function doGet(e) {
   return jsonOut({
     ok: true,
-    service: 'AAMS RSUA 2.0 API',
+    service: 'AAMS RSUA 3.0 API',
     status: 'Online',
     timestamp: nowIso()
   });
@@ -70,7 +78,7 @@ function doGet(e) {
 
 function doPost(e) {
   try {
-    ensureDatabase();
+    if (!getDb().getSheetByName("RoleDelegations")) throw new Error("Database V3 belum diinisialisasi. Hubungi administrator.");
     const raw = (e && e.postData && e.postData.contents) ? e.postData.contents : '{}';
     const body = JSON.parse(raw);
     const action = String(body.action || '').trim();
@@ -94,7 +102,8 @@ function jsonOut(obj) {
 
 /* ============ Database Bootstrap & Seeding ============ */
 function getDb() {
-  return SpreadsheetApp.getActiveSpreadsheet();
+  const id=PropertiesService.getScriptProperties().getProperty("AAMS_SPREADSHEET_ID");
+  return id?SpreadsheetApp.openById(id):SpreadsheetApp.getActiveSpreadsheet();
 }
 
 function ensureDatabase() {
@@ -115,8 +124,10 @@ function ensureDatabase() {
     } else if (sh.getLastColumn() < HEADERS[sheetName].length) {
       // Migrasi aditif: sheet lama (mis. AssetReports pada deployment yang sudah berjalan)
       // hanya ditambah kolom header baru di ujung kanan. Kolom & data lama TIDAK diubah/digeser.
-      sh.getRange(1, 1, 1, HEADERS[sheetName].length).setValues([HEADERS[sheetName]]);
-    }
+      const width=sh.getLastColumn();const existing=sh.getRange(1,1,1,width).getValues()[0];
+      if(existing.some((h,i)=>h!==HEADERS[sheetName][i]))throw new Error('Header tidak cocok pada '+sheetName+'; migrasi dihentikan.');
+      sh.getRange(1,width+1,1,HEADERS[sheetName].length-width).setValues([HEADERS[sheetName].slice(width)]);
+    } else {const expected=HEADERS[sheetName];const existing=sh.getRange(1,1,1,expected.length).getValues()[0];if(existing.some((h,i)=>h!==expected[i]))throw new Error('Header tidak cocok pada '+sheetName);}
   });
 
   const setSheet = ss.getSheetByName(SHEETS.SETTINGS);
@@ -130,28 +141,7 @@ function ensureDatabase() {
     setSheet.getRange(2, 1, defaultSettings.length, 2).setValues(defaultSettings);
   }
 
-  const userSheet = ss.getSheetByName(SHEETS.USERS);
-  if (userSheet.getLastRow() <= 1) {
-    const ts = nowIso();
-    const defaultUsers = [
-      ['USR-001', 'Admin Instalasi Anestesi', 'admin.anestesi@rsua.ac.id', hashPassword('RSUA@2026'), 'Admin Instalasi Anestesi', 'Instalasi Anestesi RSUA', 'Aktif', ts],
-      ['USR-002', 'Teknisi Elektromedis RSUA', 'teknisi.anestesi@rsua.ac.id', hashPassword('RSUA@2026'), 'Teknisi Medis / Kalibrasi', 'IPS / Elektromedis RSUA', 'Aktif', ts],
-      ['USR-003', 'Ns. Perawat Anestesi, S.Kep.', 'perawat.anestesi@rsua.ac.id', hashPassword('RSUA@2026'), 'Perawat Anestesi', 'Instalasi Anestesi RSUA', 'Aktif', ts]
-    ];
-    userSheet.getRange(2, 1, defaultUsers.length, HEADERS.Users.length).setValues(defaultUsers);
-  }
 
-  const assetSheet = ss.getSheetByName(SHEETS.ASSETS);
-  if (createdAny && assetSheet.getLastRow() <= 1) {
-    const ts = nowIso();
-    const sampleAssets = [
-      ['AST-001', 'RSUA-ANE-OK1-001', 'Mesin Anestesi Workstation', 'Mindray / Wato EX-65', 'SN-MR-202401', 'Medis Anestesi', 'OK 1', '2024-02-15', 485000000, 'PT Mindray Medical Indonesia', 'Baik', 'Berfungsi', '2026-01-10', '2027-01-10', 'Terkalibrasi', 'Dilengkapi vaporizer Sevoflurane & Isoflurane', '', '', ts, ts],
-      ['AST-002', 'RSUA-ANE-OK1-002', 'Patient Monitor Multiparameter', 'Mindray / BeneVision N12', 'SN-MR-202409', 'Monitoring Pasien', 'OK 1', '2024-03-10', 115000000, 'PT Mindray Medical Indonesia', 'Baik', 'Berfungsi', '2026-01-12', '2027-01-12', 'Terkalibrasi', 'Modul ECG, SpO2, NIBP, EtCO2, IBP', '', '', ts, ts],
-      ['AST-003', 'RSUA-ANE-OK2-001', 'Video Laryngoscope', 'Karl Storz / C-MAC', 'SN-KS-88120', 'Airway & Ventilasi', 'OK 2', '2023-11-20', 92000000, 'PT Endoskopi Medika', 'Baik', 'Berfungsi', '2025-12-15', '2026-12-15', 'Mendekati Jatuh Tempo', 'Blade Macintosh #3 dan #4', '', '', ts, ts],
-      ['AST-004', 'RSUA-ANE-PACU-001', 'Syringe Pump Dual Channel', 'Terumo / TE-SS700', 'SN-TR-55192', 'Infus & Syringe Pump', 'Ruang Pulih Sadar (PACU)', '2023-08-05', 24500000, 'PT Terumo Indonesia', 'Baik', 'Berfungsi', '2026-02-01', '2027-02-01', 'Terkalibrasi', 'Siap pakai untuk TIVA / analgesia pascaoperasi', '', '', ts, ts]
-    ];
-    assetSheet.getRange(2, 1, sampleAssets.length, HEADERS.Assets.length).setValues(sampleAssets);
-  }
 }
 
 /* ============ Main Router ============ */
@@ -163,17 +153,19 @@ function handleApiAction(action, data, token) {
     if (!username || !password) {
       return { ok: false, error: 'Username/email dan password wajib diisi.' };
     }
+    throttleLogin(username);
     const users = sheetToObjects(SHEETS.USERS);
     const user = users.find((u) =>
       String(u.username || '').trim().toLowerCase() === username &&
       String(u.active || '').toLowerCase() === 'aktif'
     );
-    if (!user || user.passwordHash !== hashPassword(password)) {
+    if (!user || !["SUPER_ADMIN","PJR","NIC","PERAWAT"].includes(canonicalRole(user.role)) || !checkLoginPassword(user,password)) {
       appendAudit(username || 'Anonim', 'Auth', 'LOGIN_FAILED', 'Percobaan login gagal untuk ' + username, 'Gagal');
       return { ok: false, error: 'Username/email atau password salah, atau akun tidak aktif.' };
     }
+    CacheService.getScriptCache().remove(loginKey(username));
     const sessionToken = createSession(user);
-    appendAudit(user.name, 'Auth', 'LOGIN', 'Login berhasil ke AAMS RSUA 2.0', 'Sukses');
+    appendAudit(user.name, 'Auth', 'LOGIN', 'Login berhasil ke AAMS RSUA 3.0', 'Sukses');
     return {
       ok: true,
       token: sessionToken,
@@ -181,7 +173,7 @@ function handleApiAction(action, data, token) {
         id: user.id,
         name: user.name,
         username: user.username,
-        role: user.role,
+        role: canonicalRole(user.role),
         unit: user.unit
       }
     };
@@ -206,7 +198,7 @@ function handleApiAction(action, data, token) {
       String(a.id || '').trim().toLowerCase() === queryId ||
       String(a.assetCode || '').trim().toLowerCase() === queryId
     );
-    if (!found) {
+    if (!found || found.status==='Diarsipkan') {
       return { ok: false, error: 'Aset dengan identitas tersebut tidak ditemukan di database.' };
     }
 
@@ -233,7 +225,7 @@ function handleApiAction(action, data, token) {
         brandModel: found.brandModel,
         category: found.category,
         condition: found.condition,
-        status: found.status,
+        status: readiness(found) ? found.status : (found.status==="Berfungsi"?"Perlu Verifikasi":found.status),
         calibrationStatus: calStatus,
         photoUrl: found.photoUrl,
         unitOwner: settings.departmentName || 'Instalasi Anestesi',
@@ -284,6 +276,7 @@ function handleApiAction(action, data, token) {
       );
       if (!asset) throw new Error('Aset tidak ditemukan di database.');
 
+      const cache=CacheService.getScriptCache(), rk='public_'+digest(String(asset.id)), rn=Number(cache.get(rk)||0);if(rn>=10)throw new Error('Batas laporan sementara tercapai. Hubungi petugas ruangan.');cache.put(rk,String(rn+1),600);
       const ts = nowIso();
       const reportId = generateId('RPT');
       const reportRec = {
@@ -335,22 +328,11 @@ function handleApiAction(action, data, token) {
   }
   const actorName = session.name || 'Pengguna';
   const role = String(session.role || '');
-  const isAdmin = role === 'Admin Instalasi Anestesi';
-  const canEditAsset = isAdmin || role === 'Teknisi Medis / Kalibrasi';
+  const isAdmin = role === 'SUPER_ADMIN';
+  if (!permitted(session,action,data)) return {ok:false,error:'Akses ditolak untuk tindakan ini.'};
 
-  if (['deleteAsset', 'saveUser', 'updateUser', 'saveSettings', 'importAssetsBatch'].indexOf(action) >= 0 && !isAdmin) {
-    appendAudit(actorName, 'Security', 'RBAC_DENIED', 'Akses ditolak untuk aksi ' + action + ' (Role: ' + role + ')', 'Gagal');
-    return { ok: false, error: 'Akses ditolak: Hanya Admin Instalasi Anestesi yang diizinkan melakukan tindakan ini.' };
-  }
-  if (action === 'saveAsset' && !canEditAsset) {
-    appendAudit(actorName, 'Security', 'RBAC_DENIED', 'Akses ditolak untuk mengubah master aset (Role: ' + role + ')', 'Gagal');
-    return { ok: false, error: 'Akses ditolak: Peran Anda tidak memiliki izin menambah atau mengubah data master aset.' };
-  }
-  if ((action === 'verifyAssetReport' || action === 'rejectAssetReport') && !canEditAsset) {
-    appendAudit(actorName, 'Security', 'RBAC_DENIED', 'Akses ditolak untuk aksi ' + action + ' (Role: ' + role + ')', 'Gagal');
-    return { ok: false, error: 'Akses ditolak: Hanya Admin atau Teknisi Medis / Kalibrasi yang dapat memverifikasi/menolak laporan.' };
-  }
-
+  const extended = extendedAction(action,data,session);
+  if (extended !== null) return extended;
   // 5. GET ALL DATA
   if (action === 'getAllData') {
     const usersSafe = sheetToObjects(SHEETS.USERS).map((u) => ({
@@ -372,10 +354,16 @@ function handleApiAction(action, data, token) {
         mutations: sheetToObjects(SHEETS.MUTATIONS),
         loans: sheetToObjects(SHEETS.LOANS),
         migrations: sheetToObjects(SHEETS.MIGRATIONS),
-        auditLogs: auditLogs,
-        users: usersSafe,
+        auditLogs: role === "PERAWAT" ? [] : auditLogs,
+        users: isAdmin ? usersSafe : role==="PJR" ? usersSafe.filter(u=>canonicalRole(u.role)==="NIC").map(u=>({id:u.id,name:u.name,role:"NIC",active:u.active})) : [],
+        permissions: effectivePermissions(session),
+        delegations: sheetToObjects("RoleDelegations").filter(x=>isAdmin||role==="PJR"||x.delegateId===session.id),
+        stockOpnames: sheetToObjects("StockOpnames"), stockDetails: sheetToObjects("StockOpnameDetails"),
+        documents: sheetToObjects("Documents"), notifications: sheetToObjects("Notifications").filter(x=>x.userId===session.id),
+        approvalLogs: sheetToObjects("ApprovalLogs").filter(x=>isAdmin||role==="PJR"||role==="NIC"||x.actorId===session.id||["APPROVED","REJECTED"].includes(x.action)).slice(-500).reverse(),
+        rolePermissions: isAdmin ? sheetToObjects("RolePermissions") : [],
         settings: getSettingsMap(),
-        reports: sheetToObjects(SHEETS.REPORTS)
+        reports: sheetToObjects(SHEETS.REPORTS).map(r=>role==="PERAWAT"?Object.assign({},r,{reporterContact:""}):r)
       }
     };
   }
@@ -388,6 +376,8 @@ function handleApiAction(action, data, token) {
       const code = String(data.assetCode || '').trim();
       const name = String(data.assetName || '').trim();
       if (!code || !name) throw new Error('Kode aset dan nama aset wajib diisi.');
+      if(!['Berfungsi','Dalam Perbaikan','Butuh Kalibrasi','Dipinjam','Rusak Berat','Perlu Verifikasi','Diarsipkan'].includes(data.status))throw new Error('Status aset tidak valid.');
+      if(data.purchasePrice!=='' && (!Number.isFinite(Number(data.purchasePrice))||Number(data.purchasePrice)<0))throw new Error('Nilai perolehan tidak valid.');
 
       const assets = sheetToObjects(SHEETS.ASSETS);
       const id = String(data.id || '').trim();
@@ -401,6 +391,7 @@ function handleApiAction(action, data, token) {
       if (id) {
         const existing = assets.find((a) => String(a.id) === id);
         if (!existing) throw new Error('Data aset yang akan diubah tidak ditemukan.');
+        if(existing.assetCode!==code&&[SHEETS.MAINTENANCE,SHEETS.MUTATIONS,SHEETS.LOANS,SHEETS.REPORTS].some(n=>sheetToObjects(n).some(x=>x.assetCode===existing.assetCode)))throw new Error('Kode aset dengan histori tidak dapat diubah.');
         const updated = Object.assign({}, existing, {
           assetCode: code,
           assetName: name,
@@ -462,7 +453,9 @@ function handleApiAction(action, data, token) {
     lock.waitLock(15000);
     try {
       const id = String(data.id || '').trim();
-      const deleted = deleteRowById(SHEETS.ASSETS, id);
+      const deleted = sheetToObjects(SHEETS.ASSETS).find(a=>String(a.id)===id);
+      if(deleted && sheetToObjects('Loans').some(l=>l.assetCode===deleted.assetCode&&l.status==='Dipinjam'))throw new Error('Aset dipinjam; tidak dapat diarsipkan.');
+      if (deleted) updateRowById(SHEETS.ASSETS,id,Object.assign({},deleted,{status:"Diarsipkan",updatedAt:nowIso()}));
       if (!deleted) throw new Error('Aset tidak ditemukan atau sudah dihapus.');
       appendAudit(actorName, 'Data Aset', 'DELETE_ASSET', 'Menghapus aset ' + (deleted.assetCode || id), 'Sukses');
       return { ok: true };
@@ -483,6 +476,8 @@ function handleApiAction(action, data, token) {
 
       const ts = nowIso();
       const status = String(data.status || 'Terjadwal');
+      if(!['Terjadwal','Pending','In Progress','Selesai','Terlambat'].includes(status))throw new Error('Status kegiatan tidak valid.');
+      if(status==='Selesai'&&!String(data.notes||'').trim())throw new Error('Dokumentasikan hasil teknis terlebih dahulu.');
       const activityType = String(data.activityType || 'Kalibrasi');
       const scheduleDate = formatCellDate(data.scheduleDate);
       const completedDate = status === 'Selesai' ? (formatCellDate(data.completedDate) || scheduleDate) : '';
@@ -506,14 +501,12 @@ function handleApiAction(action, data, token) {
       if (status === 'In Progress' && activityType === 'Maintenance') {
         assetPatch.status = 'Dalam Perbaikan';
       } else if (status === 'Selesai') {
-        if (asset.status === 'Dalam Perbaikan' || asset.status === 'Butuh Kalibrasi') {
-          assetPatch.status = 'Berfungsi';
-        }
+        // Status operasional tidak otomatis dipulihkan.
         if (activityType === 'Kalibrasi') {
           assetPatch.lastCalibration = completedDate;
-          assetPatch.calibrationStatus = 'Terkalibrasi';
-          const nextCal = addOneYear(completedDate);
-          if (nextCal) assetPatch.nextCalibration = nextCal;
+          assetPatch.calibrationStatus = 'Terjadwal';
+          const nextCal = validNextDate(data.nextCalibration,completedDate);
+          if (nextCal) {assetPatch.nextCalibration = nextCal; assetPatch.calibrationStatus='Terkalibrasi';}
         }
       }
       updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, assetPatch));
@@ -531,13 +524,15 @@ function handleApiAction(action, data, token) {
     try {
       const id = String(data.id || '').trim();
       const status = String(data.status || '').trim();
+      if(!['Terjadwal','Pending','In Progress','Selesai','Terlambat'].includes(status))throw new Error('Status kegiatan tidak valid.');
+      if(status==='Selesai'&&!String(data.evidence||'').trim())throw new Error('Bukti hasil teknis wajib dicatat.');
       const list = sheetToObjects(SHEETS.MAINTENANCE);
       const item = list.find((m) => String(m.id) === id);
       if (!item) throw new Error('Data kegiatan tidak ditemukan.');
 
       const ts = nowIso();
       const completedDate = status === 'Selesai' ? (item.completedDate || todayIso()) : item.completedDate;
-      const updated = Object.assign({}, item, { status: status, completedDate: completedDate });
+      const updated = Object.assign({}, item, { status: status, completedDate: completedDate, notes:String(item.notes||'')+(data.evidence?' | Bukti hasil: '+data.evidence:'') });
       updateRowById(SHEETS.MAINTENANCE, id, updated);
 
       const assets = sheetToObjects(SHEETS.ASSETS);
@@ -547,31 +542,17 @@ function handleApiAction(action, data, token) {
         if (status === 'In Progress' && item.activityType === 'Maintenance') {
           assetPatch.status = 'Dalam Perbaikan';
         } else if (status === 'Selesai') {
-          if (asset.status === 'Dalam Perbaikan' || asset.status === 'Butuh Kalibrasi') {
-            assetPatch.status = 'Berfungsi';
-          }
+          // Status operasional tidak otomatis dipulihkan.
           if (item.activityType === 'Kalibrasi') {
             assetPatch.lastCalibration = completedDate;
-            assetPatch.calibrationStatus = 'Terkalibrasi';
-            const nextCal = addOneYear(completedDate);
-            if (nextCal) assetPatch.nextCalibration = nextCal;
+            assetPatch.calibrationStatus = 'Terjadwal';
+            const nextCal = validNextDate(data.nextCalibration,completedDate);
+            if (nextCal) {assetPatch.nextCalibration = nextCal; assetPatch.calibrationStatus='Terkalibrasi';}
           }
         }
         updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, assetPatch));
       }
 
-      if (status === 'Selesai') {
-        const reports = sheetToObjects(SHEETS.REPORTS);
-        reports.forEach((rep) => {
-          if (String(rep.maintenanceId || '') === id && String(rep.status || '') !== 'Selesai') {
-            updateRowById(SHEETS.REPORTS, rep.id, Object.assign({}, rep, {
-              status: 'Selesai',
-              resolvedBy: actorName,
-              resolvedAt: ts
-            }));
-          }
-        });
-      }
 
       appendAudit(actorName, item.activityType || 'Maintenance', 'UPDATE_MAINT_STATUS', item.assetCode + ' -> ' + status, 'Sukses');
       return { ok: true };
@@ -582,114 +563,10 @@ function handleApiAction(action, data, token) {
 
   // 9B. SUBMIT LAPORAN KENDALA ASET (QR / DETAIL ASET — KHUSUS PETUGAS LOGIN)
   if (action === 'submitAssetReport') {
-    const lock = LockService.getScriptLock();
-    lock.waitLock(15000);
-    try {
-      const assetKey = String(data.assetId || data.assetCode || '').trim().toLowerCase();
-      const categoryIssue = String(data.categoryIssue || '').trim();
-      const urgency = String(data.urgency || 'Segera (Hari Ini)').trim();
-      const description = String(data.description || '').trim();
-      const currentLocation = String(data.location || '').trim();
-      const autoCreateMaint = data.autoCreateMaint !== false;
-
-      if (!assetKey || !categoryIssue || !description) {
-        throw new Error('Kode aset, kategori kendala, dan deskripsi laporan wajib diisi.');
-      }
-
-      const assets = sheetToObjects(SHEETS.ASSETS);
-      const asset = assets.find((a) =>
-        String(a.id || '').trim().toLowerCase() === assetKey ||
-        String(a.assetCode || '').trim().toLowerCase() === assetKey
-      );
-      if (!asset) throw new Error('Aset tidak ditemukan di database.');
-
-      const ts = nowIso();
-      const today = todayIso();
-      const reportId = generateId('RPT');
-
-      // Tentukan pembaruan status operasional aset
-      let nextAssetStatus = asset.status;
-      if (categoryIssue === 'Butuh Kalibrasi') {
-        nextAssetStatus = 'Butuh Kalibrasi';
-      } else if (urgency === 'Darurat (Hentikan Pakai)') {
-        nextAssetStatus = categoryIssue === 'Rusak Berat' ? 'Rusak Berat' : 'Dalam Perbaikan';
-      } else if (data.setAssetStatus) {
-        nextAssetStatus = String(data.setAssetStatus);
-      }
-
-      // Buat jadwal tindak lanjut otomatis di Maintenance jika dicentang atau Darurat
-      let maintenanceId = '';
-      if (autoCreateMaint || urgency === 'Darurat (Hentikan Pakai)') {
-        const isCal = categoryIssue === 'Butuh Kalibrasi';
-        const mntRec = {
-          id: generateId('MNT'),
-          assetCode: asset.assetCode,
-          assetName: asset.assetName,
-          location: currentLocation || asset.location,
-          activityType: isCal ? 'Kalibrasi' : 'Maintenance',
-          scheduleDate: today,
-          completedDate: '',
-          status: urgency === 'Darurat (Hentikan Pakai)' ? 'In Progress' : 'Terjadwal',
-          pic: 'Teknisi Medis / Kalibrasi',
-          notes: '[' + reportId + ' • ' + urgency + '] ' + categoryIssue + ': ' + description + ' (Pelapor: ' + actorName + ')',
-          createdAt: ts
-        };
-        appendObject(SHEETS.MAINTENANCE, mntRec);
-        maintenanceId = mntRec.id;
-      }
-
-      // Perbarui master Assets bila status atau lokasi temuan berubah
-      const assetPatch = { updatedAt: ts };
-      let shouldUpdateAsset = false;
-      if (nextAssetStatus && nextAssetStatus !== asset.status) {
-        assetPatch.status = nextAssetStatus;
-        shouldUpdateAsset = true;
-      }
-      if (currentLocation && currentLocation !== asset.location) {
-        assetPatch.location = currentLocation;
-        shouldUpdateAsset = true;
-      }
-      if (shouldUpdateAsset) {
-        updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, assetPatch));
-      }
-
-      const reportRec = {
-        id: reportId,
-        reportDate: today,
-        assetId: asset.id,
-        assetCode: asset.assetCode,
-        assetName: asset.assetName,
-        location: currentLocation || asset.location,
-        categoryIssue: categoryIssue,
-        urgency: urgency,
-        description: description,
-        reporterName: actorName,
-        reporterRole: role,
-        appliedAssetStatus: nextAssetStatus,
-        maintenanceId: maintenanceId,
-        status: maintenanceId ? 'Diproses' : 'Baru',
-        resolvedBy: '',
-        resolvedAt: '',
-        createdAt: ts,
-        reportType: categoryIssue === 'Perpindahan Lokasi' ? 'Perpindahan Lokasi' : 'Kerusakan',
-        reporterContact: '',
-        source: 'Internal-Petugas',
-        appliedLocation: currentLocation && currentLocation !== asset.location ? currentLocation : ''
-      };
-      appendObject(SHEETS.REPORTS, reportRec);
-
-      appendAudit(
-        actorName,
-        'Pelaporan QR',
-        'CREATE_REPORT',
-        'Laporan ' + reportId + ' untuk ' + asset.assetCode + ' (' + categoryIssue + ' • ' + urgency + ')',
-        'Sukses'
-      );
-
-      return { ok: true, report: reportRec };
-    } finally {
-      lock.releaseLock();
-    }
+    const asset = sheetToObjects('Assets').find(a=>String(a.id)===String(data.assetId)||a.assetCode===data.assetCode);
+    if (!asset || !String(data.description||'').trim() || !String(data.categoryIssue||'').trim()) throw new Error('Data laporan tidak lengkap.');
+    const rec={id:generateId('RPT'),reportDate:todayIso(),assetId:asset.id,assetCode:asset.assetCode,assetName:asset.assetName,location:data.location||asset.location,categoryIssue:data.categoryIssue,urgency:data.urgency||'Rutin',description:data.description,reporterName:actorName,reporterRole:role,status:'Baru',source:'Internal-Petugas',reportType:data.categoryIssue==='Perpindahan Lokasi'?'Perpindahan Lokasi':'Kerusakan',createdAt:nowIso()};
+    appendObject('AssetReports',rec); appendAudit(actorName,'Pelaporan','CREATE_REPORT',rec.id,'Sukses'); return {ok:true,report:rec};
   }
 
   // 9C. TANDAI LAPORAN KENDALA SELESAI
@@ -702,34 +579,10 @@ function handleApiAction(action, data, token) {
       const rep = reports.find((r) => String(r.id) === id);
       if (!rep) throw new Error('Data laporan tidak ditemukan.');
 
+      if (rep.status !== 'Diproses') throw new Error('Laporan harus diverifikasi dan diproses sebelum ditutup.');
+      if (rep.maintenanceId && !sheetToObjects(SHEETS.MAINTENANCE).some(m=>m.id===rep.maintenanceId && m.status==='Selesai')) throw new Error('Tindak lanjut terkait belum selesai.');
       const ts = nowIso();
-      const updatedRep = Object.assign({}, rep, {
-        status: 'Selesai',
-        resolvedBy: actorName,
-        resolvedAt: ts
-      });
-      updateRowById(SHEETS.REPORTS, id, updatedRep);
-
-      if (rep.maintenanceId) {
-        const mnts = sheetToObjects(SHEETS.MAINTENANCE);
-        const mnt = mnts.find((m) => String(m.id) === String(rep.maintenanceId));
-        if (mnt && mnt.status !== 'Selesai') {
-          updateRowById(SHEETS.MAINTENANCE, mnt.id, Object.assign({}, mnt, {
-            status: 'Selesai',
-            completedDate: mnt.completedDate || todayIso()
-          }));
-        }
-      }
-
-      const assets = sheetToObjects(SHEETS.ASSETS);
-      const asset = assets.find((a) => String(a.id) === String(rep.assetId) || String(a.assetCode).toLowerCase() === String(rep.assetCode).toLowerCase());
-      if (asset && (asset.status === 'Dalam Perbaikan' || asset.status === 'Butuh Kalibrasi')) {
-        updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, {
-          status: 'Berfungsi',
-          updatedAt: ts
-        }));
-      }
-
+      updateRowById(SHEETS.REPORTS,id,Object.assign({},rep,{status:'Selesai',resolvedBy:actorName,resolvedAt:ts}));
       appendAudit(actorName, 'Pelaporan QR', 'RESOLVE_REPORT', 'Menyelesaikan laporan ' + id + ' (' + rep.assetCode + ')', 'Sukses');
       return { ok: true };
     } finally {
@@ -756,7 +609,7 @@ function handleApiAction(action, data, token) {
         String(a.id) === String(rep.assetId) ||
         String(a.assetCode).toLowerCase() === String(rep.assetCode).toLowerCase()
       );
-      if (!asset) throw new Error('Aset terkait laporan ini tidak ditemukan.');
+      if (!asset || asset.status==='Diarsipkan') throw new Error('Aset terkait tidak ditemukan atau telah diarsipkan.');
 
       const ts = nowIso();
       const today = todayIso();
@@ -876,6 +729,7 @@ function handleApiAction(action, data, token) {
       const asset = assets.find((a) => String(a.assetCode).toLowerCase() === code.toLowerCase());
       if (!asset) throw new Error('Kode aset tidak ditemukan.');
 
+      if(['Dipinjam','Diarsipkan'].includes(asset.status))throw new Error('Aset dipinjam atau diarsipkan.');
       const toLocation = String(data.toLocation || '').trim();
       if (!toLocation) throw new Error('Lokasi tujuan wajib diisi.');
       const ts = nowIso();
@@ -912,6 +766,7 @@ function handleApiAction(action, data, token) {
       if (!asset) throw new Error('Kode aset tidak ditemukan.');
 
       const toLocation = String(data.toLocation || '').trim();
+      if (!readiness(asset) || sheetToObjects('Loans').some(l=>l.assetCode===asset.assetCode&&l.status==='Dipinjam')) throw new Error('Aset tidak tersedia atau belum memenuhi kriteria kesiapan.');
       const borrower = String(data.borrower || '').trim();
       if (!toLocation || !borrower) throw new Error('Lokasi tujuan dan nama peminjam wajib diisi.');
       const ts = nowIso();
@@ -930,7 +785,7 @@ function handleApiAction(action, data, token) {
         createdAt: ts
       };
       appendObject(SHEETS.LOANS, rec);
-      updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, { status: 'Dipinjam', updatedAt: ts }));
+      updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, { status: 'Dipinjam', location:toLocation, updatedAt: ts }));
       appendAudit(actorName, 'Peminjaman', 'CREATE_LOAN', 'Peminjaman ' + asset.assetCode + ' oleh ' + borrower + ' ke ' + toLocation, 'Sukses');
       return { ok: true, loan: rec };
     } finally {
@@ -946,7 +801,7 @@ function handleApiAction(action, data, token) {
       const id = String(data.id || '').trim();
       const loans = sheetToObjects(SHEETS.LOANS);
       const loan = loans.find((l) => String(l.id) === id);
-      if (!loan) throw new Error('Data peminjaman tidak ditemukan.');
+      if (!loan || loan.status!=='Dipinjam') throw new Error('Peminjaman aktif tidak ditemukan.');
 
       const ts = nowIso();
       const retDate = todayIso();
@@ -957,7 +812,7 @@ function handleApiAction(action, data, token) {
       if (asset) {
         updateRowById(SHEETS.ASSETS, asset.id, Object.assign({}, asset, {
           location: loan.fromLocation || asset.location,
-          status: 'Berfungsi',
+          status: asset.status==='Dipinjam' ? 'Perlu Verifikasi' : asset.status,
           updatedAt: ts
         }));
       }
@@ -1015,7 +870,7 @@ function handleApiAction(action, data, token) {
             notes: rec.notes !== undefined && rec.notes !== '' ? String(rec.notes) : entry.item.notes,
             updatedAt: ts
           });
-          const rowValues = HEADERS.Assets.map((h) => merged[h] === undefined ? '' : merged[h]);
+          const rowValues = HEADERS.Assets.map((h) => safeCell(merged[h]));
           sh.getRange(entry.rowIdx, 1, 1, HEADERS.Assets.length).setValues([rowValues]);
           updated++;
         } else {
@@ -1041,7 +896,8 @@ function handleApiAction(action, data, token) {
             createdAt: ts,
             updatedAt: ts
           };
-          toAppend.push(HEADERS.Assets.map((h) => newObj[h]));
+          if (toAppend.some(r=>String(r[1]).toLowerCase()===key)) throw new Error("Kode duplikat dalam impor: "+code);
+          toAppend.push(HEADERS.Assets.map((h) => safeCell(newObj[h])));
           inserted++;
         }
       });
@@ -1072,7 +928,9 @@ function handleApiAction(action, data, token) {
     const name = String(data.name || '').trim();
     const username = String(data.username || '').trim().toLowerCase();
     const roleVal = String(data.role || 'Perawat Anestesi').trim();
-    const password = String(data.password || 'RSUA@2026');
+    const password = String(data.password || '');
+    validatePassword(password);
+    if (!['PJR','NIC','PERAWAT'].includes(roleVal)) throw new Error('Role tidak valid; akun admin tunggal hanya dibuat via setup.');
     if (!name || !username) throw new Error('Nama lengkap dan username/email wajib diisi.');
 
     const users = sheetToObjects(SHEETS.USERS);
@@ -1083,7 +941,7 @@ function handleApiAction(action, data, token) {
       id: generateId('USR'),
       name: name,
       username: username,
-      passwordHash: hashPassword(password),
+      passwordHash: newPasswordHash(password),
       role: roleVal,
       unit: 'Instalasi Anestesi RSUA',
       active: 'Aktif',
@@ -1106,9 +964,12 @@ function handleApiAction(action, data, token) {
       if (!existing) throw new Error('Pengguna tidak ditemukan.');
 
       const newName = data.name !== undefined ? String(data.name).trim() : existing.name;
-      const newRole = data.role !== undefined ? String(data.role).trim() : existing.role;
+      const newRole = data.role !== undefined ? String(data.role).trim() : canonicalRole(existing.role);
       const newActive = data.active !== undefined ? String(data.active).trim() : existing.active;
-      const newPwd = data.password !== undefined && String(data.password).trim() !== '' ? hashPassword(String(data.password)) : existing.passwordHash;
+      if (data.password) validatePassword(String(data.password));
+      if (canonicalRole(existing.role)==='SUPER_ADMIN' && (newRole!=='SUPER_ADMIN'||newActive!=='Aktif')) throw new Error('Admin tunggal tidak boleh dinonaktifkan atau diubah role.');
+      if (canonicalRole(existing.role)!=='SUPER_ADMIN' && !['PJR','NIC','PERAWAT'].includes(newRole)) throw new Error('Role tidak valid.');
+      const newPwd = data.password ? newPasswordHash(String(data.password)) : existing.passwordHash;
 
       if (!newName) throw new Error('Nama pengguna tidak boleh kosong.');
       if (String(existing.id) === String(session.id) && newActive === 'Nonaktif') {
@@ -1138,7 +999,7 @@ function handleApiAction(action, data, token) {
     if (data.calibrationAlertDays !== undefined) map.calibrationAlertDays = String(data.calibrationAlertDays).trim();
     if (data.defaultLocations !== undefined) map.defaultLocations = String(data.defaultLocations).trim();
 
-    const rows = Object.keys(map).map((k) => [k, map[k]]);
+    const rows = Object.keys(map).map((k) => [safeCell(k), safeCell(map[k])]);
     if (sh.getLastRow() > 1) {
       sh.getRange(2, 1, sh.getLastRow() - 1, 2).clearContent();
     }
@@ -1178,7 +1039,7 @@ function sheetToObjects(sheetName) {
 function appendObject(sheetName, obj) {
   const sh = getDb().getSheetByName(sheetName);
   const headers = HEADERS[sheetName];
-  const row = headers.map((h) => obj[h] === undefined || obj[h] === null ? '' : obj[h]);
+  const row = headers.map((h) => safeCell(obj[h]));
   sh.appendRow(row);
 }
 
@@ -1189,7 +1050,7 @@ function updateRowById(sheetName, id, updatedObj) {
   const ids = sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues();
   for (let i = 0; i < ids.length; i++) {
     if (String(ids[i][0]) === String(id)) {
-      const row = headers.map((h) => updatedObj[h] === undefined || updatedObj[h] === null ? '' : updatedObj[h]);
+      const row = headers.map((h) => safeCell(updatedObj[h]));
       sh.getRange(i + 2, 1, 1, headers.length).setValues([row]);
       return true;
     }
@@ -1243,7 +1104,7 @@ function createSession(user) {
     name: user.name,
     username: user.username,
     role: user.role,
-    unit: user.unit
+    unit: user.unit, fingerprint:user.passwordHash
   });
   CacheService.getScriptCache().put('sess_' + token, payload, 21600);
   return token;
@@ -1254,7 +1115,11 @@ function verifySession(token) {
   const raw = CacheService.getScriptCache().get('sess_' + token);
   if (!raw) return null;
   try {
-    return JSON.parse(raw);
+    const cached=JSON.parse(raw);
+    const current=sheetToObjects("Users").find(u=>u.id===cached.id);
+    if(!current||current.active!=="Aktif"||cached.fingerprint!==current.passwordHash) return null;
+    if(!['SUPER_ADMIN','PJR','NIC','PERAWAT'].includes(canonicalRole(current.role)))return null;
+    return {id:current.id,name:current.name,username:current.username,role:canonicalRole(current.role),unit:current.unit};
   } catch (e) {
     return null;
   }
@@ -1266,9 +1131,7 @@ function hashPassword(pwd) {
 }
 
 function generateId(prefix) {
-  const rnd = Math.floor(1000 + Math.random() * 9000);
-  const ts = Utilities.formatDate(new Date(), Session.getScriptTimeZone(), 'yyMMddHHmmss');
-  return prefix + '-' + ts + '-' + rnd;
+  return prefix+'-'+Utilities.getUuid();
 }
 
 function nowIso() {
@@ -1293,3 +1156,129 @@ function addOneYear(ymd) {
   if (!m) return '';
   return (parseInt(m[1], 10) + 1) + '-' + m[2] + '-' + m[3];
 }
+
+/* ============ V3 policy and operations ============ */
+const V3_ACTIONS=['getAllData','saveAsset','deleteAsset','saveMaintenance','updateMaintenanceStatus','submitAssetReport','verifyAssetReport','rejectAssetReport','resolveAssetReport','saveMutation','saveLoan','returnLoan','importAssetsBatch','saveUser','updateUser','saveSettings','savePermission','delegateRole','endDelegation','startStock','checkStock','closeStock','uploadDocument','verifyDocument','markNotification','requestTransaction','approveTransaction','changePassword','backupDatabase'];
+const V3_BASE={
+ PERAWAT:['getAllData','submitAssetReport','checkStock','markNotification','requestTransaction','changePassword'],
+ NIC:['getAllData','submitAssetReport','verifyAssetReport','rejectAssetReport','resolveAssetReport','saveMaintenance','updateMaintenanceStatus','saveLoan','returnLoan','uploadDocument','checkStock','startStock','markNotification','requestTransaction','approveTransaction','changePassword'],
+ PJR:['getAllData','saveAsset','deleteAsset','saveMaintenance','updateMaintenanceStatus','submitAssetReport','verifyAssetReport','rejectAssetReport','resolveAssetReport','saveMutation','saveLoan','returnLoan','delegateRole','endDelegation','startStock','checkStock','closeStock','uploadDocument','verifyDocument','markNotification','requestTransaction','approveTransaction','changePassword']
+};
+const V3_ADMIN_ONLY=['importAssetsBatch','saveUser','updateUser','saveSettings','savePermission','backupDatabase'];
+const V3_DELEGABLE=['saveAsset','saveMutation','closeStock','verifyDocument'];
+function canonicalRole(r){return ({'Perawat Anestesi':'PERAWAT','Admin Instalasi Anestesi':'PJR','Teknisi Medis / Kalibrasi':'LEGACY_DISABLED'})[r]||String(r||'');}
+function safeCell(x){if(x===null||x===undefined)return '';return typeof x==='string'&&/^[=+@-]/.test(x)?"'"+x:x;}
+function validatePassword(p){if(p.length<14||p.length>128)throw new Error('Password 14–128 karakter wajib diisi.');}
+function digest(s){return Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256,s,Utilities.Charset.UTF_8).map(b=>('0'+((b+256)%256).toString(16)).slice(-2)).join('');}
+function newPasswordHash(p){const salt=Utilities.getUuid();return 'v3$'+salt+'$'+slowDigest(p,salt);}
+function slowDigest(p,salt){let h=salt+p;for(let i=0;i<4000;i++)h=digest(h+salt+p);return h;}
+function checkLoginPassword(u,p){const h=String(u.passwordHash||'').split('$');return h.length===3&&h[0]==='v3'&&p.length<=128&&slowDigest(p,h[1])===h[2];}
+function loginKey(u){return 'login_'+digest(u);}
+function throttleLogin(u){const c=CacheService.getScriptCache(),k=loginKey(u),n=Number(c.get(k)||0);if(n>=5)throw new Error('Terlalu banyak percobaan. Coba kembali dalam 15 menit.');c.put(k,String(n+1),900);}
+function activeDelegations(s){return sheetToObjects('RoleDelegations').filter(d=>d.delegateId===s.id&&d.status==='Aktif'&&Date.parse(d.startAt)<=Date.now()&&Date.parse(d.endAt)>Date.now());}
+function targetLocation(data){const assets=sheetToObjects('Assets');const a=assets.find(x=>x.id===data.assetId||x.id===data.id||x.assetCode===data.assetCode);if(a)return a.location;const st=sheetToObjects('StockOpnames').find(x=>x.id===data.id||x.id===data.sessionId);if(st)return st.location;const d=sheetToObjects('Documents').find(x=>x.id===data.id);return d?(assets.find(x=>x.id===d.assetId)||{}).location:String(data.location||'');}
+function permitted(s,action,data,overrides){
+ if(!V3_ACTIONS.includes(action))return false;
+ if(s.role==='SUPER_ADMIN')return true;
+ if(V3_ADMIN_ONLY.includes(action)||!V3_BASE[s.role])return false;
+ const override=(overrides||sheetToObjects('RolePermissions')).find(x=>x.role===s.role&&x.action===action);
+ let base=override?String(override.allowed)==='true':V3_BASE[s.role].includes(action);
+ if(base)return true;
+ if(s.role==='NIC'&&V3_DELEGABLE.includes(action)){
+   const loc=targetLocation(data||{});
+   return activeDelegations(s).some(d=>loc===d.location && (action!=="saveAsset"||!data.location||data.location===d.location));
+ }
+ return false;
+}
+function effectivePermissions(s){const o=sheetToObjects('RolePermissions'),delegated=s.role==='NIC'&&activeDelegations(s).length>0;return V3_ACTIONS.filter(a=>permitted(s,a,{},o)||(delegated&&V3_DELEGABLE.includes(a)));}
+function readiness(a){if(a.status!=='Berfungsi'||a.condition==='Rusak'||a.condition==='Rusak Berat')return false;const d=String(a.nextCalibration||'');if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||d<todayIso())return false;return !sheetToObjects('AssetReports').some(r=>r.assetId===a.id&&['Baru','Diproses'].includes(r.status))&&!sheetToObjects('Maintenance').some(m=>m.assetCode===a.assetCode&&['In Progress','Pending'].includes(m.status));}
+function approval(s,action,target,detail){appendObject('ApprovalLogs',{id:generateId('APR'),timestamp:nowIso(),actorId:s.id,actor:s.name,action:action,target:target,detail:detail||''});appendAudit(s.name,'Persetujuan',action,String(target)+' '+String(detail||''),'Sukses');}
+function extendedAction(action,data,s){
+ const actions=['savePermission','delegateRole','endDelegation','startStock','checkStock','closeStock','uploadDocument','verifyDocument','markNotification','requestTransaction','approveTransaction','changePassword','backupDatabase'];
+ if(!actions.includes(action))return null;
+ const lock=LockService.getScriptLock();lock.waitLock(15000);
+ try{
+  const id=String(data.id||'');
+  if(action==='savePermission'){
+   if(!['PJR','NIC','PERAWAT'].includes(data.role)||!V3_ACTIONS.includes(data.action)||V3_ADMIN_ONLY.includes(data.action)||['getAllData','changePassword','delegateRole','endDelegation'].includes(data.action))throw new Error('Izin ini tidak dapat diubah.');
+   const rid=data.role+'_'+data.action,rec={id:rid,role:data.role,action:data.action,allowed:String(data.allowed===true)};
+   if(!updateRowById('RolePermissions',rid,rec))appendObject('RolePermissions',rec);
+   approval(s,action,rid,rec.allowed);
+  }else if(action==='delegateRole'){
+   const u=sheetToObjects('Users').find(x=>x.id===data.delegateId&&canonicalRole(x.role)==='NIC'&&x.active==='Aktif');
+   const location=String(data.location||'').trim(),end=new Date(data.endAt);
+   if(!u||!location||!String(data.reason||'').trim()||isNaN(+end)||+end<=Date.now()||+end>Date.now()+86400000*7)throw new Error('NIC, lokasi, alasan dan masa berlaku maksimal 7 hari diperlukan.');
+   const rec={id:generateId('DEL'),delegateId:u.id,delegatorId:s.id,location,startAt:new Date().toISOString(),endAt:end.toISOString(),status:'Aktif',reason:String(data.reason),createdAt:nowIso()};
+   appendObject('RoleDelegations',rec);approval(s,action,rec.id,location);
+  }else if(action==='endDelegation'){
+   const d=sheetToObjects('RoleDelegations').find(x=>x.id===id);if(!d)throw new Error('Delegasi tidak ditemukan.');
+   updateRowById('RoleDelegations',id,Object.assign({},d,{status:'Dicabut'}));approval(s,action,id,'Dicabut');
+  }else if(action==='startStock'){
+   const loc=String(data.location||'').trim();if(!loc)throw new Error('Lokasi wajib.');
+   if(sheetToObjects('StockOpnames').some(x=>x.location===loc&&x.status==='Aktif'))throw new Error('Sesi lokasi sudah aktif.');
+   const rec={id:generateId('STK'),location:loc,status:'Aktif',startedBy:s.name,startedAt:nowIso()};appendObject('StockOpnames',rec);
+   sheetToObjects('Assets').filter(a=>a.location===loc&&a.status!=='Diarsipkan').forEach(a=>appendObject('StockOpnameDetails',{id:generateId('STD'),sessionId:rec.id,assetId:a.id,assetCode:a.assetCode,expectedLocation:loc,result:'Belum diperiksa'}));approval(s,action,rec.id,loc);
+  }else if(action==='checkStock'){
+   const d=sheetToObjects('StockOpnameDetails').find(x=>x.id===id),st=d&&sheetToObjects('StockOpnames').find(x=>x.id===d.sessionId);
+   if(!d||!st||st.status!=='Aktif'||!['Sesuai','Tidak ditemukan','Lokasi berbeda','Rusak'].includes(data.result))throw new Error('Pemeriksaan tidak valid.');
+   updateRowById('StockOpnameDetails',id,Object.assign({},d,{result:data.result,actualLocation:data.actualLocation||'',notes:data.notes||'',checkedBy:s.name,checkedAt:nowIso()}));approval(s,action,id,data.result);
+  }else if(action==='closeStock'){
+   const st=sheetToObjects('StockOpnames').find(x=>x.id===id&&x.status==='Aktif');if(!st||sheetToObjects('StockOpnameDetails').some(d=>d.sessionId===id&&d.result==='Belum diperiksa'))throw new Error('Sesi belum lengkap.');
+   updateRowById('StockOpnames',id,Object.assign({},st,{status:'Selesai',closedBy:s.name,closedAt:nowIso()}));approval(s,action,id,'Finalisasi');
+  }else if(action==='uploadDocument'){
+   const a=sheetToObjects('Assets').find(x=>x.id===data.assetId),folder=PropertiesService.getScriptProperties().getProperty('AAMS_DOCUMENT_FOLDER_ID');
+   if(!a||!folder||!['application/pdf','image/jpeg','image/png'].includes(data.mime)||!data.base64||data.base64.length>7000000)throw new Error('Aset, folder Drive privat dan PDF/JPG/PNG maksimal 5 MB diperlukan.');
+   const bytes=Utilities.base64Decode(data.base64);const file=DriveApp.getFolderById(folder).createFile(Utilities.newBlob(bytes,data.mime,String(data.name||'dokumen').slice(0,150)));
+   const rec={id:generateId('DOC'),assetId:a.id,type:data.type||'Lainnya',name:file.getName(),fileId:file.getId(),uploadedBy:s.name,uploadedAt:nowIso(),status:'Menunggu verifikasi'};appendObject('Documents',rec);approval(s,action,rec.id,'Dokumen diunggah');
+  }else if(action==='verifyDocument'){
+   const d=sheetToObjects('Documents').find(x=>x.id===id);if(!d)throw new Error('Dokumen tidak ditemukan.');
+   updateRowById('Documents',id,Object.assign({},d,{status:'Terverifikasi',verifiedBy:s.name,verifiedAt:nowIso()}));approval(s,action,id,'Verifikasi administratif');
+  }else if(action==='markNotification'){
+   const key=String(data.key||'').slice(0,150),rid=s.id+'_'+key,rec={id:rid,userId:s.id,key,readAt:nowIso()};if(!updateRowById('Notifications',rid,rec))appendObject('Notifications',rec);
+  }else if(action==='requestTransaction'){
+   if(!['saveLoan','saveMutation'].includes(data.kind)||!data.assetCode||!data.toLocation)throw new Error('Pengajuan tidak lengkap.');
+   const rec={id:generateId('REQ'),timestamp:nowIso(),actorId:s.id,actor:s.name,action:'REQUEST_'+data.kind,target:data.assetCode,detail:JSON.stringify({toLocation:String(data.toLocation),borrower:String(data.borrower||s.name),notes:String(data.notes||'')})};appendObject('ApprovalLogs',rec);appendAudit(s.name,'Pengajuan',rec.action,rec.id,'Sukses');
+  }else if(action==='approveTransaction'){
+   const r=sheetToObjects('ApprovalLogs').find(x=>x.id===id&&String(x.action).startsWith('REQUEST_'));
+   if(!r||sheetToObjects('ApprovalLogs').some(x=>x.target===id&&['APPROVED','REJECTED'].includes(x.action)))throw new Error('Pengajuan sudah diproses atau tidak ditemukan.');
+   const kind=r.action.slice(8),a=sheetToObjects('Assets').find(x=>x.assetCode===r.target),d=JSON.parse(r.detail);
+   if(!a||!permitted(s,kind,{assetCode:a.assetCode}))throw new Error('Tidak berwenang untuk transaksi ini.');
+   if(data.reject===true){approval(s,'REJECTED',id,String(data.reason||''));return {ok:true};}
+   if(kind==='saveLoan'){
+    if(!readiness(a)||sheetToObjects('Loans').some(l=>l.assetCode===a.assetCode&&l.status==='Dipinjam'))throw new Error('Aset tidak tersedia.');
+    appendObject('Loans',{id:generateId('LON'),date:todayIso(),assetCode:a.assetCode,assetName:a.assetName,fromLocation:a.location,toLocation:d.toLocation,borrower:d.borrower,status:'Dipinjam',notes:d.notes,createdAt:nowIso()});
+    updateRowById('Assets',a.id,Object.assign({},a,{status:'Dipinjam',location:d.toLocation,updatedAt:nowIso()}));
+   }else{
+    if(['Dipinjam','Diarsipkan'].includes(a.status))throw new Error('Aset dipinjam atau diarsipkan.');
+    appendObject('Mutations',{id:generateId('MUT'),date:todayIso(),assetCode:a.assetCode,assetName:a.assetName,fromLocation:a.location,toLocation:d.toLocation,officer:s.name,status:'Selesai',notes:d.notes,createdAt:nowIso()});
+    updateRowById('Assets',a.id,Object.assign({},a,{location:d.toLocation,updatedAt:nowIso()}));
+   }approval(s,'APPROVED',id,kind);
+  }else if(action==='changePassword'){
+   const u=sheetToObjects('Users').find(x=>x.id===s.id);if(!checkLoginPassword(u,String(data.oldPassword||'')))throw new Error('Password lama salah.');validatePassword(String(data.password||''));updateRowById('Users',u.id,Object.assign({},u,{passwordHash:newPasswordHash(data.password)}));approval(s,action,u.id,'Password diperbarui');
+  }else if(action==='backupDatabase'){
+   const folder=PropertiesService.getScriptProperties().getProperty('AAMS_BACKUP_FOLDER_ID');if(!folder)throw new Error('Folder backup privat belum dikonfigurasi.');
+   const f=DriveApp.getFileById(getDb().getId()).makeCopy('AAMS_backup_'+nowIso(),DriveApp.getFolderById(folder));approval(s,action,f.getId(),'Backup dibuat');return {ok:true,fileId:f.getId()};
+  }
+  return {ok:true};
+ }finally{lock.releaseLock();}
+}
+// Run only from Apps Script editor; set properties beforehand, removed after use.
+function initializeAamsV3(){
+ const lock=LockService.getScriptLock();lock.waitLock(30000);
+ try{
+  const db=getDb();if(!db)throw new Error("Jalankan dari script yang terikat ke spreadsheet.");PropertiesService.getScriptProperties().setProperty("AAMS_SPREADSHEET_ID",db.getId());
+  ensureDatabase();
+  const p=PropertiesService.getScriptProperties(),email=String(p.getProperty('AAMS_ADMIN_EMAIL')||'').trim().toLowerCase(),password=String(p.getProperty('AAMS_ADMIN_PASSWORD')||'');
+  const users=sheetToObjects('Users');
+  if(users.filter(u=>u.role==='SUPER_ADMIN').length>1)throw new Error('Lebih dari satu admin terdeteksi.');
+  if(!users.some(u=>u.role==='SUPER_ADMIN')){
+   validatePassword(password);if(!email.includes('@'))throw new Error('Isi AAMS_ADMIN_EMAIL dan AAMS_ADMIN_PASSWORD pada Script Properties.');
+   const old=users.find(u=>String(u.username).toLowerCase()===email),rec={id:old?old.id:generateId('USR'),name:'Super Administrator',username:email,passwordHash:newPasswordHash(password),role:'SUPER_ADMIN',unit:'Instalasi Anestesi',active:'Aktif',createdAt:old?old.createdAt:nowIso()};
+   if(old)updateRowById('Users',old.id,rec);else appendObject('Users',rec);
+  }
+  ['SUPER_ADMIN','PJR','NIC','PERAWAT'].forEach(r=>{if(!sheetToObjects('Roles').some(x=>x.id===r))appendObject('Roles',{id:r,name:r});});
+  p.deleteProperty('AAMS_ADMIN_PASSWORD');
+ }finally{lock.releaseLock();}
+}
+
+function validNextDate(value,after){const x=formatCellDate(value);if(!/^\d{4}-\d{2}-\d{2}$/.test(x)||isNaN(Date.parse(x))||x<=String(after||''))return '';return x;}

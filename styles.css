@@ -1439,3 +1439,13 @@ textarea.form-control { resize: vertical; }
   .dash-banner-care { height: 34px; }
 }
 @media print { .dash-brand-banner { display: none !important; } }
+
+/* V3 accessible operations */
+.v3-card{margin:0 0 18px;padding:20px;overflow-wrap:anywhere}
+.v3-form{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));align-items:end;gap:14px;margin-top:16px}
+.v3-form .form-group{margin:0}
+.v3-item{display:flex;align-items:center;gap:12px;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--border)}
+.v3-item p{margin:3px 0;font-size:.85rem}
+#view-v3 .table-responsive{margin-top:12px}
+#view-v3 .btn{white-space:normal}
+@media(max-width:640px){.v3-form{display:block}.v3-form .form-group{display:block;margin-bottom:12px}.v3-card{padding:14px}.v3-item{align-items:flex-start}}
