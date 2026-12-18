@@ -165,7 +165,9 @@ function rawCall(action, data, tokenOverride) {
 }
 async function api(action, data) {
   if (['saveLoan','saveMutation'].includes(action) && !can(action)) { data=Object.assign({},data,{kind:action}); action='requestTransaction'; }
-  const r = await rawCall(action, data);
+  const isPublic = ['getPublicAsset','submitPublicAssetReport','submitIncidentGuestV312','incidentHealthV312'].includes(action);
+  const r = await rawCall(action, data, isPublic ? '' : undefined);
+  if (r && r.unauthorized && isPublic) throw new Error('Endpoint publik belum aktif. Periksa deployment backend.');
   if (r && r.unauthorized) {
     forceLogout(r.error);
     throw new Error(r.error);
@@ -195,7 +197,7 @@ function showPublicAssetView(assetId) {
   $('publicErrorBox').classList.add('hidden');
   $('publicAssetContent').classList.add('hidden');
 
-  rawCall('getPublicAsset', { assetId: assetId })
+  rawCall('getPublicAsset', { assetId: assetId }, '')
     .then((r) => {
       $('publicLoadingBox').classList.add('hidden');
       if (!r || !r.ok || !r.asset) {

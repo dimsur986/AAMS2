@@ -148,6 +148,8 @@ function ensureDatabase() {
 
 /* ============ Main Router ============ */
 function handleApiAction(action, data, token) {
+  if (action === 'incidentHealthV312') return {ok:true,version:'3.1.2',guestReporting:true};
+  if (action === 'submitIncidentGuestV312') return submitIncidentV31(data || {}, '');
   // 1. LOGIN
   if (action === 'login') {
     const username = String(data.username || '').trim().toLowerCase();
