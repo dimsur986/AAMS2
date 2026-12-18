@@ -51,7 +51,7 @@ function renderV3(){
  }else if(State.route==='notifications'){
   const read=new Set((d.notifications||[]).map(x=>x.key));html+=v3Card('Perhatian operasional',getAttention().map(x=>{const key=x.kind+':'+x.code;return '<div class="v3-item"><div><strong>'+esc(x.title)+'</strong><p>'+esc(x.sub)+'</p></div>'+(read.has(key)?'<span class="badge">Dibaca</span>':v3Btn('Tandai dibaca','markNotification',key))+'</div>';}).join('')||'<p>Tidak ada peringatan.</p>');
  }else if(State.route==='account'){
-  html+=v3Card('Ganti password',v3Form('changePassword',v3Field('Password lama','oldPassword','password','required autocomplete="current-password"')+v3Field('Password baru','newPassword','password','required minlength="14" autocomplete="new-password"'),'Ganti password'));
+  html+=v3Card('Ganti password',v3Form('changePassword',v3Field('Password lama','oldPassword','password','required autocomplete="current-password"')+v3Field('Password baru','newPassword','password','required minlength="8" autocomplete="new-password"'),'Ganti password'));
  }
  page.innerHTML=html;
 }
